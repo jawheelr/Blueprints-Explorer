@@ -51,6 +51,8 @@ For a **read-only** review, grant the two Read permissions. Add Update and Deplo
 4. Choose **Test Platform API**.
 5. Choose **Save and Close**.
 
+Already use Blueprint Conversion Utility? Choose **Import from Blueprint Conversion Utility** in Connections to copy its connections and secrets instead of typing them. macOS asks you to allow Keychain access.
+
 The client secret is stored in the macOS Keychain, never in preferences. You can save several connections, for example production and sandbox, and switch between them from the header.
 
 ---

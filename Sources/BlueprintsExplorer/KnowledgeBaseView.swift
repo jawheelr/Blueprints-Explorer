@@ -113,6 +113,8 @@ struct KnowledgeBaseView: View {
             heading("Platform API", "Connection and permissions")
             paragraph("Connections requires the regional Platform URL, client ID, client secret, and Platform Environment ID. The client secret is stored in macOS Keychain.")
             paragraph("You can save several Platform connections, for example production and sandbox. Use Add in Connections, give each a name, then save and test it. With more than one connection, the status pill in the header becomes a menu: choose an environment to test it and load its Blueprints. Each connection keeps its own client secret in Keychain.")
+            subsection("Importing from Blueprint Conversion Utility")
+            paragraph("If Blueprint Conversion Utility is installed and has saved connections, Connections shows Import from Blueprint Conversion Utility. It copies each connection and its client secret into this app. macOS asks you to allow access to the Keychain items, and you can decline, in which case the connection is imported without its secret. Connections that already exist here are skipped, and Blueprint Conversion Utility's own data is never changed.")
             bullets([
                 "OAuth token endpoint: /auth/token",
                 "Platform groups: /device-groups/v1/device-groups",

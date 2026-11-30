@@ -24,6 +24,11 @@ checks = {
     'header menu only for several': 'model.connections.count > 1' in cv and 'Switch environment' in cv and 'Manage Connections...' in cv,
     'header status states': 'API Ready' in cv and 'Check connection' in cv and 'Checking...' in cv,
     'connections view has no cli tab': 'jamf-cli' not in cn and 'AdvisorSettingsForm' not in cn,
+    'bcu import reads only': 'CFPreferencesCopyAppValue' in Path('Sources/BlueprintsExplorer/BCUImport.swift').read_text() and 'SecItemAdd' not in Path('Sources/BlueprintsExplorer/BCUImport.swift').read_text() and 'SecItemDelete' not in Path('Sources/BlueprintsExplorer/BCUImport.swift').read_text(),
+    'bcu import skips duplicates': 'known.insert(key(original)).inserted' in app and 'func importFromBCU()' in app,
+    'bcu import new ids and own keychain': 'copy.id = UUID()' in app and 'KeychainStore.saveSecret(secret, for: copy.id)' in app,
+    'bcu import asks first': 'macOS will ask you to allow access to the Keychain' in cn,
+    'bcu import never logs secrets': 'AppLogger' not in Path('Sources/BlueprintsExplorer/BCUImport.swift').read_text(),
     'remove confirms': 'Its saved client secret is deleted from the Keychain.' in cn,
 }
 bad = [k for k, v in checks.items() if not v]

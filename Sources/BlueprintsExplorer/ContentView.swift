@@ -53,6 +53,10 @@ struct ContentView: View {
                 .font(.title3).foregroundStyle(.secondary)
             if !model.checkingConnection {
                 Button("Open Connections") { model.showConnections = true }.buttonStyle(.borderedProminent)
+                if model.bcuImportAvailable {
+                    Text("Blueprint Conversion Utility connections were found. Use Import in Connections to copy them.")
+                        .font(.callout).foregroundStyle(.secondary)
+                }
             }
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

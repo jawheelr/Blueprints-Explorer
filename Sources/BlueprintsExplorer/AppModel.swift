@@ -140,6 +140,55 @@ final class AppModel: ObservableObject {
         else { status = "Enter the Platform API details for \(activeConnectionName)." }
     }
 
+    var bcuImportAvailable: Bool { BCUImport.isAvailable }
+
+    /// Copies the connections saved by Blueprint Conversion Utility, including their client
+    /// secrets from the Keychain. Connections already present (same URL, Client ID and
+    /// Environment ID) are skipped. Nothing in Blueprint Conversion Utility is changed.
+    @discardableResult
+    func importFromBCU() -> String {
+        guard !busy else { return "Wait for the current operation to finish." }
+        let found = BCUImport.connections()
+        guard !found.isEmpty else { return "No Blueprint Conversion Utility connections were found on this Mac." }
+        func key(_ c: PlatformConnection) -> String {
+            [c.platformURL, c.platformClientID, c.environmentID].map { $0.trimmingCharacters(in: .whitespaces).lowercased() }.joined(separator: "|")
+        }
+        try? persistActiveConnection()
+        var known = Set(connections.map(key))
+        var imported: [PlatformConnection] = []
+        var missingSecret = 0
+        var skipped = 0
+        for original in found {
+            guard known.insert(key(original)).inserted else { skipped += 1; continue }
+            var copy = original
+            copy.id = UUID()
+            if let secret = BCUImport.secret(for: original.id) {
+                do { try KeychainStore.saveSecret(secret, for: copy.id) } catch { missingSecret += 1 }
+            } else {
+                missingSecret += 1
+            }
+            imported.append(copy)
+        }
+        guard !imported.isEmpty else {
+            return skipped > 0 ? "Those connections are already here." : "Nothing was imported."
+        }
+        // Replace the empty placeholder a first launch starts with.
+        if connections.count == 1, let only = connections.first, only.platformClientID.isEmpty, only.environmentID.isEmpty {
+            KeychainStore.deleteSecret(for: only.id)
+            connections = []
+        }
+        resetWorkspaceForConnectionChange()
+        connections.append(contentsOf: imported)
+        applyConnection(imported[0])
+        try? ConnectionStore.save(StoredConnections(connections: connections, activeID: imported[0].id))
+        AppLogger.connections.info("Imported \(imported.count) connection(s) from Blueprint Conversion Utility")
+        status = "Test the Platform API for \(imported[0].displayName)."
+        var text = "Imported \(imported.count) connection\(imported.count == 1 ? "" : "s")."
+        if missingSecret > 0 { text += " \(missingSecret) need the client secret entered again, because it could not be read from the Keychain." }
+        if skipped > 0 { text += " \(skipped) already existed." }
+        return text + " Choose Test Platform API next."
+    }
+
     func launch() async {
         status = "Validating saved Platform API connection..."
         guard complete else {
