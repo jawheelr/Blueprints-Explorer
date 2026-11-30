@@ -6,6 +6,7 @@ struct ConnectionsView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var message = "Save and test the Platform API."
     @State private var confirmRemove = false
+    @State private var confirmImport = false
 
     var body: some View {
         VStack(alignment: .leading, spacing: 16) {
@@ -92,6 +93,11 @@ struct ConnectionsView: View {
                     .disabled(model.busy)
                 Button(role: .destructive) { confirmRemove = true } label: { Label("Remove", systemImage: "minus") }
                     .disabled(model.busy || model.connections.count < 2)
+                if model.bcuImportAvailable {
+                    Button { confirmImport = true } label: { Label("Import from Blueprint Conversion Utility", systemImage: "square.and.arrow.down") }
+                        .disabled(model.busy)
+                        .help("Copy the connections and client secrets saved by Blueprint Conversion Utility")
+                }
                 Spacer()
             }
             HStack {
@@ -106,6 +112,12 @@ struct ConnectionsView: View {
         }
         .padding(.horizontal, 16)
         .padding(.vertical, 12)
+        .confirmationDialog("Import from Blueprint Conversion Utility?", isPresented: $confirmImport, titleVisibility: .visible) {
+            Button("Import") { message = model.importFromBCU() }
+            Button("Cancel", role: .cancel) { }
+        } message: {
+            Text("Connections are copied here, with their client secrets. macOS will ask you to allow access to the Keychain items saved by Blueprint Conversion Utility. Nothing in Blueprint Conversion Utility is changed.")
+        }
         .confirmationDialog(
             "Remove \(model.activeConnectionName)?",
             isPresented: $confirmRemove,

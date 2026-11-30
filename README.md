@@ -37,6 +37,8 @@ It is a standalone companion to [Blueprint Conversion Utility](https://github.co
 
 The client secret is stored in the macOS Keychain.
 
+Already use Blueprint Conversion Utility? In **Connections**, choose **Import from Blueprint Conversion Utility** to copy its connections and client secrets. macOS asks for permission to read its Keychain items, and nothing in that app is changed.
+
 ---
 
 ## ✅ Permission Checks
