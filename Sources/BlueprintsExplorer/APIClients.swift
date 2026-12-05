@@ -174,7 +174,7 @@ actor PlatformClient {
         _ = try await request(
             path: "blueprints/v1/blueprints/\(safeID)/deploy",
             method: "POST",
-            body: Data()
+            body: nil
         )
     }
 
@@ -217,7 +217,7 @@ actor PlatformClient {
 
     func undeployBlueprint(id: String) async throws {
         let safeID = try Validators.requireSafeIdentifier(id, label: "Blueprint ID")
-        _ = try await request(path: "blueprints/v1/blueprints/\(safeID)/undeploy", method: "POST", body: Data())
+        _ = try await request(path: "blueprints/v1/blueprints/\(safeID)/undeploy", method: "POST", body: nil)
     }
 
     private func authenticate() async throws -> String {
