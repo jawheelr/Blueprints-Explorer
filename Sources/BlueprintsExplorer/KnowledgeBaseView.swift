@@ -161,8 +161,10 @@ struct KnowledgeBaseView: View {
                 "No update is installed silently.",
                 "No GitHub credentials are required for public releases.",
                 "Use Help > Check for Updates to run a manual check.",
-                "A failed background check is logged without blocking startup."
+                "A failed background check is logged without blocking startup.",
+                "Release notes describe what changed and why. They are read from the GitHub release; nothing about you or your Jamf tenant is sent."
             ])
+            ReleaseNotesPanel()
         }
     }
 
