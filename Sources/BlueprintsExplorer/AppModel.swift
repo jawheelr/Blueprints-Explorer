@@ -30,6 +30,10 @@ final class AppModel: ObservableObject {
     @Published var jamfCatalog: JamfComponentCatalog? { didSet { explorerRevalidate() } }
     /// Component identifiers the tenant offers, once loaded. Nil means not known yet.
     @Published var availableComponentIDs: Set<String>? { didSet { explorerRevalidate() } }
+    @Published var homeScreenApps: [HomeScreenApp] = []
+    @Published var homeScreenAppsLoading = false
+    @Published var homeScreenAppsNote: String?
+    var homeScreenAppsLoaded = false
     @Published var explorerSchemaVersion = 0
     @Published var explorerOriginal: [String: Any]?
     @Published var explorerLoading = false

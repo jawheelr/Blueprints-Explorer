@@ -221,6 +221,16 @@ private struct ConfigNodeView: View {
         }
     }
 
+    @State private var showHomeScreenPicker = false
+
+    private var homeScreenRoot: Any? {
+        guard let root = model.explorerDraft else { return nil }
+        return JSONTree.value(in: root, at: Array(path.prefix(5)))
+    }
+    private var homeScreenKind: HomeScreenLayout.ListKind? {
+        HomeScreenLayout.listKind(identifier: identifier, relative: relative, configuration: homeScreenRoot)
+    }
+
     private var itemKey: AppleSchemaKey? {
         if let item = itemSchema.first { return item }
         if let schema, !schema.isEmpty { return AppleSchemaKey.container("item", children: schema) }
@@ -230,16 +240,37 @@ private struct ConfigNodeView: View {
     private func arrayView(_ array: [Any]) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             ForEach(array.indices, id: \.self) { index in
-                HStack(alignment: .top) {
-                    Text("Item \(index + 1)").font(.caption).foregroundStyle(.secondary).frame(width: 52, alignment: .leading)
+                VStack(alignment: .leading, spacing: 6) {
+                    HStack {
+                        Text("\(homeScreenKind == .pages ? "Page" : "Item") \(index + 1) of \(array.count)").font(.caption.bold()).foregroundStyle(.secondary)
+                        Spacer()
+                        Button { model.explorerRemove(at: path + [.index(index)]) } label: { Label(homeScreenKind == .pages ? "Remove page \(index + 1)" : "Remove item \(index + 1)", systemImage: "trash") }
+                            .buttonStyle(.borderless).font(.caption).foregroundStyle(.secondary)
+                            .help("Remove item \(index + 1) and everything inside it")
+                    }
                     child(at: .index(index), value: array[index], schemaKey: itemKey)
-                    Button { model.explorerRemove(at: path + [.index(index)]) } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                    ForEach(model.explorerIssues(at: path + [.index(index)])) { issueView($0) }
                 }
-                ForEach(model.explorerIssues(at: path + [.index(index)])) { issueView($0) }
+                .padding(8)
+                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.secondary.opacity(0.35), lineWidth: 1))
             }
-            Button("Add Item") {
-                model.explorerSet(array + [newItem(like: array.first)], at: path)
-            }.buttonStyle(.borderless)
+            switch homeScreenKind {
+            case .icons?:
+                HStack(spacing: 14) {
+                    Button { showHomeScreenPicker = true } label: { Label("Add app or web clip…", systemImage: "plus") }.buttonStyle(.borderless)
+                    Button { model.explorerSet(array + [HomeScreenLayout.folder(name: "New Folder")], at: path) } label: { Label("Add folder", systemImage: "folder.badge.plus") }.buttonStyle(.borderless)
+                }
+                .sheet(isPresented: $showHomeScreenPicker) {
+                    HomeScreenItemPicker(existing: HomeScreenLayout.bundleIDs(in: homeScreenRoot)) { added in
+                        model.explorerSet(array + added, at: path)
+                    }.environmentObject(model)
+                }
+            case .pages?:
+                Button { model.explorerSet(array + [[Any]()], at: path) } label: { Label("Add page", systemImage: "plus") }.buttonStyle(.borderless)
+            case nil:
+                Button { model.explorerSet(array + [newItem(like: array.first)], at: path) } label: { Label("Add item", systemImage: "plus") }
+                    .buttonStyle(.borderless)
+            }
         }
         .padding(.leading, depth == 0 ? 0 : 14)
     }
@@ -258,9 +289,9 @@ private struct ConfigNodeView: View {
     @ViewBuilder private func issueView(_ issue: BlueprintIssue) -> some View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: issue.severity == .error ? "xmark.octagon.fill" : "exclamationmark.triangle.fill").foregroundStyle(issue.severity == .error ? .red : .orange)
-            Text(issue.message).font(.caption).foregroundStyle(issue.severity == .error ? .red : .orange).fixedSize(horizontal: false, vertical: true)
+            Text(issue.plainMessage).font(.caption).foregroundStyle(issue.severity == .error ? .red : .orange).fixedSize(horizontal: false, vertical: true)
             if let fix = issue.fix { Button(fix.label) { model.explorerApply(fix) }.buttonStyle(.link).font(.caption) }
-        }.help(issue.source)
+        }.help("Rule from: \(issue.source)")
     }
 
     private func row(key: String, schemaKey: AppleSchemaKey?, child value: Any?) -> some View {
@@ -270,8 +301,9 @@ private struct ConfigNodeView: View {
                 if schemaKey != nil, schemaKey?.displayName != key { Text(key).font(.caption2.monospaced()).foregroundStyle(.secondary) }
                 if schemaKey?.presence?.stringValue?.lowercased() == "required" { Text("Required").font(.caption2.bold()).foregroundStyle(.secondary).padding(.horizontal, 5).background(Capsule().fill(Color.secondary.opacity(0.15))) }
                 Spacer()
-                Button { model.explorerRemove(at: path + [.key(key)]) } label: { Image(systemName: "minus.circle") }
-                    .buttonStyle(.borderless).help("Remove this setting from the blueprint component")
+                Button { model.explorerRemove(at: path + [.key(key)]) } label: { Label("Remove", systemImage: "trash") }
+                    .buttonStyle(.borderless).font(.caption).foregroundStyle(.secondary)
+                    .help("Remove the setting \"\(schemaKey?.displayName ?? key)\" from this component")
             }
             if let value { child(at: .key(key), value: value, schemaKey: schemaKey) }
             if let description = schemaKey?.description, !description.isEmpty {
@@ -299,8 +331,9 @@ private struct ConfigNodeView: View {
         } else if let text = value as? String {
             let choices = schemaKey?.enumChoices ?? []
             if !choices.isEmpty {
+                let numeric = ["integer", "real"].contains(schemaKey?.typeName ?? "")
                 Picker("", selection: Binding(get: { (model.explorerValue(at: childPath) as? String) ?? text },
-                                              set: { model.explorerSet($0, at: childPath) })) {
+                                              set: { model.explorerSet(numeric ? (JSONTree.number(from: $0) ?? $0) : $0, at: childPath) })) {
                     ForEach(choices.contains(text) ? choices : [text] + choices, id: \.self) { Text($0).tag($0) }
                 }.labelsHidden().fixedSize()
             } else {

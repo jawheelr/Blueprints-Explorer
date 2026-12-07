@@ -212,8 +212,8 @@ struct BlueprintExplorerView: View {
                             HStack(alignment: .firstTextBaseline) {
                                 Image(systemName: issue.severity == .error ? "xmark.octagon.fill" : "exclamationmark.triangle.fill").foregroundStyle(issue.severity == .error ? .red : .orange)
                                 VStack(alignment: .leading, spacing: 1) {
-                                    Text(issue.message).font(.callout).textSelection(.enabled)
-                                    Text(issue.source).font(.caption2).foregroundStyle(.secondary)
+                                    Text(issue.plainMessage).font(.callout).textSelection(.enabled)
+                                    Text((issue.location.isEmpty ? "" : issue.location + " · ") + "Source: " + issue.source).font(.caption2).foregroundStyle(.secondary)
                                 }
                                 Spacer()
                                 if let fix = issue.fix { Button(fix.label) { model.explorerApply(fix) }.controlSize(.small) }
@@ -317,7 +317,7 @@ private struct ScopeEditor: View {
                     Image(systemName: "person.3.fill").foregroundStyle(.secondary)
                     VStack(alignment: .leading) { Text(name(id)); Text(id).font(.caption2.monospaced()).foregroundStyle(.secondary) }
                     Spacer()
-                    Button { model.explorerSet(ids.filter { $0 != id }, at: path) } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                    Button { model.explorerSet(ids.filter { $0 != id }, at: path) } label: { Label("Remove group", systemImage: "trash") }.buttonStyle(.borderless).font(.caption).foregroundStyle(.secondary).help("Take this group out of the blueprint's scope")
                 }
                 .padding(8).background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
             }
@@ -387,7 +387,7 @@ private struct StepEditor: View {
                     } else {
                         Picker("", selection: Binding(get: { row.value }, set: { row.value = $0; push() })) { ForEach(row.attribute.choices, id: \.self) { Text($0).tag($0) } }.labelsHidden()
                     }
-                    Button { rows.removeAll { $0.id == row.id }; push() } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
+                    Button { rows.removeAll { $0.id == row.id }; push() } label: { Label("Remove condition", systemImage: "trash") }.buttonStyle(.borderless).font(.caption).foregroundStyle(.secondary)
                 }
             }
             Button("Add Condition") { rows.append(ActivationConditionRow()); push() }.buttonStyle(.borderless)
