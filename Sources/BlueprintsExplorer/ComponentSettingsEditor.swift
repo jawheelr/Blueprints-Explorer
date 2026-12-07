@@ -28,8 +28,9 @@ extension AppleSchemaKey {
         }
     }
 
-    /// A starting value for a key being added.
+    /// A starting value for a key being added. Prefers the documented default, enum or range.
     var starterValue: Any {
+        if jamfNode != nil || presence != nil || defaultValue != nil || !enumChoices.isEmpty || range != nil { return autofillValue }
         switch typeName {
         case "boolean": return (defaultValue.flatMap { if case .bool(let v) = $0 { return v }; return nil }) ?? false
         case "integer": return NSNumber(value: 0)
@@ -92,7 +93,8 @@ struct ComponentSettingsEditor: View {
     private var identifier: String { (model.explorerValue(at: basePath + [.key("identifier")]) as? String) ?? "" }
     private var configuration: [String: Any] { (model.explorerValue(at: configPath) as? [String: Any]) ?? [:] }
     private var schema: [AppleSchemaKey]? {
-        ExplorerSchemaResolver.rootSchema(identifier: identifier, configuration: configuration, catalog: model.explorerSchema)
+        if let spec = model.jamfCatalog?.components[identifier], spec.freeform == nil { return spec.schemaKeys }
+        return ExplorerSchemaResolver.rootSchema(identifier: identifier, configuration: configuration, catalog: model.explorerSchema)
     }
 
     var body: some View {
@@ -107,8 +109,11 @@ struct ComponentSettingsEditor: View {
                 if schema == nil && identifier.hasPrefix("com.jamf.ddm.") && identifier != "com.jamf.ddm.custom-declarations" {
                     Label("No Apple schema matched this component, so values are shown without descriptions or choices.", systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
                 }
+                if identifier == "com.jamf.ddm-configuration-profile" || identifier == "com.jamf.ddm.custom-declarations" {
+                    AddPayloadButton(identifier: identifier, configPath: configPath)
+                }
                 ScrollView {
-                    ConfigNodeView(identifier: identifier, path: configPath, relative: [], schema: schema, depth: 0)
+                    ConfigNodeView(identifier: identifier, path: configPath, relative: [], schema: schema, itemSchema: [], depth: 0)
                         .frame(maxWidth: .infinity, alignment: .leading)
                 }
             } else {
@@ -141,7 +146,11 @@ private struct ConfigNodeView: View {
     let path: [JSONPathStep]
     let relative: [JSONPathStep]
     let schema: [AppleSchemaKey]?
+    var itemSchema: [AppleSchemaKey] = []
     let depth: Int
+    @State private var customName = ""
+    @State private var customType = "text"
+    @State private var addingCustom = false
 
     private var value: Any? { model.explorerValue(at: path) }
 
@@ -163,19 +172,59 @@ private struct ConfigNodeView: View {
     private func dictionaryView(_ dictionary: [String: Any]) -> some View {
         let keys = effectiveSchema
         let missing = (keys ?? []).filter { !$0.wildcard && dictionary[$0.key] == nil }
+        let required = missing.filter { $0.presence?.stringValue?.lowercased() == "required" }
+        let optional = missing.filter { $0.presence?.stringValue?.lowercased() != "required" }
+        let allowsCustom = keys == nil || (keys ?? []).contains { $0.wildcard }
         return VStack(alignment: .leading, spacing: 8) {
             ForEach(dictionary.keys.sorted(), id: \.self) { key in
                 row(key: key, schemaKey: keys?.first { $0.key == key }, child: dictionary[key])
             }
-            if !missing.isEmpty {
-                Menu("Add setting") {
-                    ForEach(missing) { key in
-                        Button(key.displayName) { model.explorerSet(key.starterValue, at: path + [.key(key.key)]) }
-                    }
-                }.menuStyle(.borderlessButton).fixedSize()
+            HStack(spacing: 14) {
+                if !missing.isEmpty {
+                    Menu("Add setting") {
+                        if !required.isEmpty {
+                            Section("Required") { ForEach(required) { key in Button(key.displayName) { model.explorerSet(key.starterValue, at: path + [.key(key.key)]) } } }
+                        }
+                        if !optional.isEmpty {
+                            Section("Optional") { ForEach(optional) { key in Button(key.displayName) { model.explorerSet(key.starterValue, at: path + [.key(key.key)]) } } }
+                        }
+                        if required.count + optional.count > 1 {
+                            Divider()
+                            Button("Add all required settings") { for key in required { model.explorerSet(key.starterValue, at: path + [.key(key.key)]) } }.disabled(required.isEmpty)
+                        }
+                    }.menuStyle(.borderlessButton).fixedSize()
+                }
+                if allowsCustom {
+                    Button("Add custom setting…") { addingCustom.toggle() }.buttonStyle(.borderless)
+                }
+            }
+            if addingCustom { customKeyRow(dictionary) }
+            if !missing.isEmpty && (keys?.count ?? 0) > 0 && required.isEmpty == false {
+                Text("\(required.count) required setting\(required.count == 1 ? " is" : "s are") missing.").font(.caption).foregroundStyle(.orange)
             }
         }
         .padding(.leading, depth == 0 ? 0 : 14)
+    }
+
+    private func customKeyRow(_ dictionary: [String: Any]) -> some View {
+        HStack {
+            TextField("Setting name", text: $customName).textFieldStyle(.roundedBorder).frame(width: 220)
+            Picker("", selection: $customType) { ForEach(["text", "number", "true/false", "list", "group"], id: \.self) { Text($0).tag($0) } }.labelsHidden().fixedSize()
+            Button("Add") {
+                let name = customName.trimmingCharacters(in: .whitespaces)
+                guard !name.isEmpty, dictionary[name] == nil else { return }
+                let value: Any = { switch customType { case "number": return NSNumber(value: 0); case "true/false": return false; case "list": return [Any](); case "group": return [String: Any](); default: return "" } }()
+                model.explorerSet(value, at: path + [.key(name)])
+                customName = ""; addingCustom = false
+            }.disabled(customName.trimmingCharacters(in: .whitespaces).isEmpty || dictionary[customName.trimmingCharacters(in: .whitespaces)] != nil)
+            Text("Not checked against any documentation.").font(.caption).foregroundStyle(.orange)
+        }
+    }
+
+    private var itemKey: AppleSchemaKey? {
+        if let item = itemSchema.first { return item }
+        if let schema, !schema.isEmpty { return AppleSchemaKey.container("item", children: schema) }
+        return nil
     }
 
     private func arrayView(_ array: [Any]) -> some View {
@@ -183,16 +232,35 @@ private struct ConfigNodeView: View {
             ForEach(array.indices, id: \.self) { index in
                 HStack(alignment: .top) {
                     Text("Item \(index + 1)").font(.caption).foregroundStyle(.secondary).frame(width: 52, alignment: .leading)
-                    child(at: .index(index), value: array[index], schemaKey: nil)
+                    child(at: .index(index), value: array[index], schemaKey: itemKey)
                     Button { model.explorerRemove(at: path + [.index(index)]) } label: { Image(systemName: "minus.circle") }.buttonStyle(.borderless)
                 }
+                ForEach(model.explorerIssues(at: path + [.index(index)])) { issueView($0) }
             }
             Button("Add Item") {
-                let sample = array.first
-                model.explorerSet(array + [Self.blank(like: sample)], at: path)
+                model.explorerSet(array + [newItem(like: array.first)], at: path)
             }.buttonStyle(.borderless)
         }
         .padding(.leading, depth == 0 ? 0 : 14)
+    }
+
+    /// A new list item built from the documentation when there is any, else shaped like the existing items.
+    private func newItem(like sample: Any?) -> Any {
+        if let node = itemSchema.first?.jamfNode { return JamfScaffold.value(for: node) }
+        if let item = itemKey, !item.children.isEmpty {
+            var object: [String: Any] = [:]
+            for key in item.children where key.presence?.stringValue?.lowercased() == "required" { object[key.key] = key.autofillValue }
+            return object
+        }
+        return Self.blank(like: sample)
+    }
+
+    @ViewBuilder private func issueView(_ issue: BlueprintIssue) -> some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: issue.severity == .error ? "xmark.octagon.fill" : "exclamationmark.triangle.fill").foregroundStyle(issue.severity == .error ? .red : .orange)
+            Text(issue.message).font(.caption).foregroundStyle(issue.severity == .error ? .red : .orange).fixedSize(horizontal: false, vertical: true)
+            if let fix = issue.fix { Button(fix.label) { model.explorerApply(fix) }.buttonStyle(.link).font(.caption) }
+        }.help(issue.source)
     }
 
     private func row(key: String, schemaKey: AppleSchemaKey?, child value: Any?) -> some View {
@@ -200,6 +268,7 @@ private struct ConfigNodeView: View {
             HStack(alignment: .firstTextBaseline) {
                 Text(schemaKey?.displayName ?? key).font(.subheadline.bold())
                 if schemaKey != nil, schemaKey?.displayName != key { Text(key).font(.caption2.monospaced()).foregroundStyle(.secondary) }
+                if schemaKey?.presence?.stringValue?.lowercased() == "required" { Text("Required").font(.caption2.bold()).foregroundStyle(.secondary).padding(.horizontal, 5).background(Capsule().fill(Color.secondary.opacity(0.15))) }
                 Spacer()
                 Button { model.explorerRemove(at: path + [.key(key)]) } label: { Image(systemName: "minus.circle") }
                     .buttonStyle(.borderless).help("Remove this setting from the blueprint component")
@@ -209,6 +278,10 @@ private struct ConfigNodeView: View {
                 Text(description).font(.caption).foregroundStyle(.secondary).lineLimit(3).fixedSize(horizontal: false, vertical: true)
             }
             if let range = schemaKey?.rangeText { Text(range).font(.caption2).foregroundStyle(.secondary) }
+            ForEach(model.explorerIssues(at: path + [.key(key)])) { issueView($0) }
+            if let wrapped = value as? [String: Any], schemaKey?.jamfNode?.wrapped == true, wrapped["Value"] != nil {
+                ForEach(model.explorerIssues(at: path + [.key(key), .key("Value")])) { issueView($0) }
+            }
         }
         .padding(8)
         .background(RoundedRectangle(cornerRadius: 8).fill(Color(nsColor: .controlBackgroundColor)))
@@ -217,7 +290,7 @@ private struct ConfigNodeView: View {
     @ViewBuilder private func child(at step: JSONPathStep, value: Any, schemaKey: AppleSchemaKey?) -> some View {
         let childPath = path + [step]
         if value is [String: Any] || value is [Any] {
-            ConfigNodeView(identifier: identifier, path: childPath, relative: relative + [step], schema: schemaKey?.children, depth: depth + 1)
+            ConfigNodeView(identifier: identifier, path: childPath, relative: relative + [step], schema: schemaKey?.children, itemSchema: schemaKey?.itemSchema ?? [], depth: depth + 1)
         } else if JSONTree.isBool(value) {
             Toggle("", isOn: Binding(get: { (model.explorerValue(at: childPath) as? Bool) ?? false },
                                       set: { model.explorerSet($0, at: childPath) })).labelsHidden()
@@ -265,5 +338,37 @@ private struct NumberField: View {
                 if let number = JSONTree.number(from: newValue) { invalid = false; model.explorerSet(number, at: path) }
                 else { invalid = true }
             }
+    }
+}
+
+
+/// Adds a payload to a configuration profile component, or a declaration to a custom declarations component.
+private struct AddPayloadButton: View {
+    @EnvironmentObject private var model: AppModel
+    let identifier: String
+    let configPath: [JSONPathStep]
+    @State private var showing = false
+
+    private var isProfile: Bool { identifier == "com.jamf.ddm-configuration-profile" }
+    private var listPath: [JSONPathStep] { configPath + [.key(isProfile ? "payloadContent" : "declarations")] }
+
+    var body: some View {
+        HStack {
+            Button(isProfile ? "Add Payload…" : "Add Declaration…") { showing = true }
+                .disabled(model.explorerSchema == nil)
+            if model.explorerSchema == nil { Text("Apple's definitions are still loading.").font(.caption).foregroundStyle(.secondary) }
+        }
+        .sheet(isPresented: $showing) {
+            let objects = model.explorerSchema?.objects.filter { isProfile ? $0.family == "mdm-profile" : ($0.family == "declarative-configuration" || $0.family == "declarative-asset") } ?? []
+            AppleObjectPicker(title: isProfile ? "Choose a configuration profile payload" : "Choose a declaration", objects: objects,
+                              unsupported: isProfile ? Set(model.jamfCatalog?.unsupportedPayloadTypes ?? []) : []) { object in
+                let existing = (model.explorerValue(at: listPath) as? [Any]) ?? []
+                let added: Any = isProfile ? JamfScaffold.payload(object) : JamfScaffold.declaration(object, existing: existing)
+                if model.explorerValue(at: configPath + [.key("payloadDisplayName")]) == nil && isProfile {
+                    model.explorerSet(object.title, at: configPath + [.key("payloadDisplayName")])
+                }
+                model.explorerSet(existing + [added], at: listPath)
+            }
+        }
     }
 }

@@ -25,12 +25,17 @@ final class AppModel: ObservableObject {
     @Published var permissionReport: [PermissionCheck] = []
     @Published var explorerBlueprints: [ExplorerBlueprintSummary] = []
     @Published var explorerSelectedID: String?
-    @Published var explorerDraft: [String: Any]?
+    @Published var explorerDraft: [String: Any]? { didSet { explorerRevalidate() } }
+    @Published var explorerIssues: [BlueprintIssue] = []
+    @Published var jamfCatalog: JamfComponentCatalog? { didSet { explorerRevalidate() } }
+    /// Component identifiers the tenant offers, once loaded. Nil means not known yet.
+    @Published var availableComponentIDs: Set<String>? { didSet { explorerRevalidate() } }
+    @Published var explorerSchemaVersion = 0
     @Published var explorerOriginal: [String: Any]?
     @Published var explorerLoading = false
     @Published var explorerWorking = false
     @Published var explorerMessage: String?
-    @Published var explorerSchema: AppleSchemaCatalog?
+    @Published var explorerSchema: AppleSchemaCatalog? { didSet { explorerRevalidate() } }
     @Published var explorerPendingAction: ExplorerAction?
     var explorerGeneration = 0
     @Published var availableUpdate: AppUpdate?

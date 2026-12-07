@@ -65,6 +65,88 @@ extension AppModel {
         explorerWorking = false
         explorerMessage = nil
         explorerPendingAction = nil
+        availableComponentIDs = nil
+    }
+
+    func loadJamfCatalogIfNeeded() {
+        guard jamfCatalog == nil else { return }
+        Task {
+            let catalog = await Task.detached { try? JamfComponentCatalog.load() }.value
+            if let catalog { jamfCatalog = catalog }
+        }
+    }
+
+    /// Asks the tenant which components it offers, so additions and checks match what it will accept.
+    func loadAvailableComponents() async {
+        guard ready, availableComponentIDs == nil else { return }
+        let generation = explorerGeneration
+        do {
+            let ids = try await makePlatform().listComponentIdentifiers()
+            guard generation == explorerGeneration, !ids.isEmpty else { return }
+            availableComponentIDs = ids
+            AppLogger.blueprint.notice("Tenant offers \(ids.count) blueprint component(s)")
+        } catch {
+            AppLogger.blueprint.notice("Could not read the tenant's component list: \(error.localizedDescription, privacy: .private)")
+        }
+    }
+
+    func explorerRevalidate() {
+        guard let draft = explorerDraft else { explorerIssues = []; return }
+        let catalog = jamfCatalog ?? (try? JamfComponentCatalog.load())
+        guard let catalog else { explorerIssues = []; return }
+        explorerIssues = BlueprintValidator(catalog: catalog, apple: explorerSchema, availableIdentifiers: availableComponentIDs).validate(draft)
+    }
+
+    var explorerErrorCount: Int { explorerIssues.filter { $0.severity == .error }.count }
+    var explorerWarningCount: Int { explorerIssues.filter { $0.severity == .warning }.count }
+
+    func explorerIssues(at path: [JSONPathStep], includingChildren: Bool = false) -> [BlueprintIssue] {
+        explorerIssues.filter { issue in
+            includingChildren ? issue.path.starts(with: path) : issue.path == path
+        }
+    }
+
+    func explorerApply(_ fix: IssueFix) {
+        if let value = fix.value { explorerSet(value, at: fix.path) } else { explorerRemove(at: fix.path) }
+    }
+
+    // MARK: Adding, removing and moving
+
+    var explorerStepLimit: Int { (jamfCatalog?.limits ?? .fallback).stepsMax }
+
+    @discardableResult
+    func explorerAddStep(component: [String: Any]) -> Int? {
+        guard let draft = explorerDraft else { return nil }
+        let steps = draft["steps"] as? [Any] ?? []
+        guard steps.count < explorerStepLimit else { explorerMessage = "A blueprint can have at most \(explorerStepLimit) steps."; return nil }
+        explorerSet(steps + [JamfScaffold.step(with: component)], at: [.key("steps")])
+        return steps.count
+    }
+
+    @discardableResult
+    func explorerAddComponent(_ component: [String: Any], toStep step: Int) -> Int? {
+        guard let components = explorerValue(at: [.key("steps"), .index(step), .key("components")]) as? [Any] else { return nil }
+        let limit = (jamfCatalog?.limits ?? .fallback).componentsMax
+        guard components.count < limit else { explorerMessage = "A step can have at most \(limit) components."; return nil }
+        explorerSet(components + [component], at: [.key("steps"), .index(step), .key("components")])
+        return components.count
+    }
+
+    func explorerRemoveStep(_ step: Int) { explorerRemove(at: [.key("steps"), .index(step)]) }
+
+    func explorerRemoveComponent(step: Int, component: Int) {
+        explorerRemove(at: [.key("steps"), .index(step), .key("components"), .index(component)])
+    }
+
+    /// Moves an item in the list at `path` by `offset`. Returns the new index.
+    @discardableResult
+    func explorerMove(in path: [JSONPathStep], from index: Int, by offset: Int) -> Int? {
+        guard var array = explorerValue(at: path) as? [Any] else { return nil }
+        let target = index + offset
+        guard array.indices.contains(index), array.indices.contains(target) else { return nil }
+        array.swapAt(index, target)
+        explorerSet(array, at: path)
+        return target
     }
 
     func loadExplorerSchemaIfNeeded() {
@@ -123,28 +205,11 @@ extension AppModel {
 
     func discardExplorerChanges() { explorerDraft = explorerOriginal }
 
-    /// Problems that would make Jamf reject the blueprint or leave it unusable.
+    /// Problems that would make Jamf reject the blueprint, as sentences.
     func explorerProblems() -> [String] {
-        guard let draft = explorerDraft else { return ["No blueprint is open."] }
-        var problems: [String] = []
-        if ((draft["name"] as? String) ?? "").trimmingCharacters(in: .whitespaces).isEmpty { problems.append("The name cannot be empty.") }
-        let groups = ((draft["scope"] as? [String: Any])?["deviceGroups"] as? [Any]) ?? []
-        if groups.isEmpty { problems.append("Scope needs at least one device group.") }
-        let steps = draft["steps"] as? [[String: Any]] ?? []
-        if steps.isEmpty { problems.append("A blueprint needs at least one step.") }
-        for (index, step) in steps.enumerated() {
-            let components = step["components"] as? [Any] ?? []
-            if components.isEmpty || components.count > 100 { problems.append("Step \(index + 1) needs between 1 and 100 components.") }
-            if let predicate = step["activationPredicate"] as? String, predicate.count > ActivationPredicate.maxLength {
-                problems.append("Step \(index + 1)'s activation condition is longer than \(ActivationPredicate.maxLength) characters.")
-            }
-            for (cIndex, component) in components.enumerated() {
-                let item = component as? [String: Any]
-                if ((item?["identifier"] as? String) ?? "").isEmpty { problems.append("Step \(index + 1), component \(cIndex + 1) has no identifier.") }
-                if !(item?["configuration"] is [String: Any]) { problems.append("Step \(index + 1), component \(cIndex + 1) needs a configuration object.") }
-            }
-        }
-        return problems
+        guard explorerDraft != nil else { return ["No blueprint is open."] }
+        explorerRevalidate()
+        return explorerIssues.filter { $0.severity == .error }.map(\.message)
     }
 
     func requestExplorerAction(_ action: ExplorerAction) {
@@ -187,6 +252,13 @@ extension AppModel {
         explorerMessage = nil
         defer { if generation == explorerGeneration { explorerWorking = false } }
         var phase = "Preparing"
+        if action == .save || action == .saveAndDeploy {
+            let problems = explorerProblems()
+            if !problems.isEmpty {
+                explorerMessage = "Not saved. Fix these first:\n" + problems.joined(separator: "\n")
+                return
+            }
+        }
         do {
             let platform = try makePlatform()
             if action == .save || action == .saveAndDeploy {

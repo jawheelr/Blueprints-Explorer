@@ -215,6 +215,27 @@ actor PlatformClient {
         )
     }
 
+    /// The component identifiers this tenant offers (GET blueprint-components).
+    func listComponentIdentifiers() async throws -> Set<String> {
+        var all = Set<String>()
+        var page = 0
+        while page < 20 {
+            let data = try await request(
+                path: "blueprints/v1/blueprint-components", method: "GET", body: nil,
+                queryItems: [URLQueryItem(name: "page", value: String(page)), URLQueryItem(name: "page-size", value: "100")]
+            )
+            let object = try JSONSerialization.jsonObject(with: data)
+            let dictionary = object as? [String: Any]
+            let records = dictionary?["results"] as? [[String: Any]]
+                ?? dictionary?["items"] as? [[String: Any]]
+                ?? (object as? [[String: Any]]) ?? []
+            if records.isEmpty { break }
+            for record in records { if let id = record["identifier"] as? String { all.insert(id) } }
+            page += 1
+        }
+        return all
+    }
+
     func undeployBlueprint(id: String) async throws {
         let safeID = try Validators.requireSafeIdentifier(id, label: "Blueprint ID")
         _ = try await request(path: "blueprints/v1/blueprints/\(safeID)/undeploy", method: "POST", body: nil)
