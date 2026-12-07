@@ -236,6 +236,18 @@ actor PlatformClient {
         return all
     }
 
+    /// Apps Jamf Pro knows about for mobile devices, through the Classic API on the Platform gateway.
+    func listMobileApps() async throws -> [HomeScreenApp] {
+        let data = try await request(path: "proclassic/mobiledeviceapplications", method: "GET", body: nil)
+        let object = try JSONSerialization.jsonObject(with: data) as? [String: Any]
+        let rows = object?["mobile_device_applications"] as? [[String: Any]] ?? []
+        return rows.compactMap { row in
+            guard let bundle = (row["bundle_id"] as? String) ?? (row["bundleId"] as? String), !bundle.isEmpty else { return nil }
+            let name = ((row["display_name"] as? String) ?? (row["name"] as? String) ?? bundle)
+            return HomeScreenApp(name: name, bundleID: bundle, source: .jamf)
+        }
+    }
+
     func undeployBlueprint(id: String) async throws {
         let safeID = try Validators.requireSafeIdentifier(id, label: "Blueprint ID")
         _ = try await request(path: "blueprints/v1/blueprints/\(safeID)/undeploy", method: "POST", body: nil)

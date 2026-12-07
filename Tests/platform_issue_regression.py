@@ -26,7 +26,7 @@ checks = {
     'write perms when used': 'checkedWhenUsed' in issue and 'Checked when used' in app,
     'kb': 'Permission checks' in kb,
     'no secret in report': 'platformSecret' not in issue and 'clientSecret' not in issue,
-    'no profile permissions': 'profilesRead' not in issue and 'proclassic' not in api,
+    'no profile permissions': 'profilesRead' not in issue and 'proclassic/mobiledeviceconfigurationprofiles' not in api and 'proclassic/osxconfigurationprofiles' not in api,
 }
 bad = [k for k, v in checks.items() if not v]
 assert not bad, bad

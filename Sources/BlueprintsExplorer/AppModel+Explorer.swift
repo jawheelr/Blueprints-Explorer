@@ -66,6 +66,25 @@ extension AppModel {
         explorerMessage = nil
         explorerPendingAction = nil
         availableComponentIDs = nil
+        homeScreenApps = []
+        homeScreenAppsLoaded = false
+        homeScreenAppsNote = nil
+    }
+
+    /// Loads Jamf Pro's mobile apps once per session. Apple's apps and typing a bundle ID work without it.
+    func loadHomeScreenAppsIfNeeded() async {
+        guard !homeScreenAppsLoaded, !homeScreenAppsLoading else { return }
+        guard ready else { homeScreenAppsNote = "Connect to Jamf to also search your Jamf Pro apps. Apple's apps are listed below."; return }
+        homeScreenAppsLoading = true
+        defer { homeScreenAppsLoading = false }
+        do {
+            let apps = try await makePlatform().listMobileApps()
+            homeScreenApps = apps
+            homeScreenAppsLoaded = true
+            homeScreenAppsNote = apps.isEmpty ? "Jamf Pro has no mobile apps yet. Apple's apps are listed, or type a bundle ID." : nil
+        } catch {
+            homeScreenAppsNote = "Could not load your Jamf Pro apps (\(error.localizedDescription)). Apple's apps are listed, or type a bundle ID. Reading apps needs the Read Mobile Device Apps privilege."
+        }
     }
 
     func loadJamfCatalogIfNeeded() {

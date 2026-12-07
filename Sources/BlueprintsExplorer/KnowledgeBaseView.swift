@@ -88,6 +88,13 @@ struct KnowledgeBaseView: View {
                 "The ... menu beside a step or component moves it up or down, or removes it. Removing only changes the draft until you save, and Revert brings it back.",
                 "A blueprint can have at most 10 steps, and a step 1 to 100 components. Autofill never overwrites a value you typed."
             ])
+            subsection("Home Screen Layout: apps and web clips")
+            bullets([
+                "In a Home Screen Layout payload, the Dock and each page have Add app or web clip... It opens a search over your Jamf Pro apps and Apple's built-in apps. Search by name or bundle ID, click several apps to select them, then add them together.",
+                "If an app is not listed, type its bundle ID in the search box and choose Use this bundle ID as typed. The Web Clip tab takes a name and a web address that starts with https:// or http://.",
+                "Add folder creates a folder you can fill the same way, and Add page adds a page. Apps already on the layout are marked Already on a page.",
+                "Your Jamf Pro apps come from the Classic API, which needs the Read Mobile Device Apps privilege on the API client. Without it the list shows Apple's apps only and a note says why."
+            ])
             subsection("Errors and warnings")
             paragraph("The editor checks your draft as you work, using Jamf's Blueprints API documentation and Apple's device-management schema. Problems show next to the field, as a count beside the step or component in the outline, and in the Problems list above the footer, where Show jumps to the place and a button applies the suggested fix.")
             bullets([
