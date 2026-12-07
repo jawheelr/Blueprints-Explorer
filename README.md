@@ -12,6 +12,8 @@ It is a standalone companion to [Blueprint Conversion Utility](https://github.co
 - 🌳 Walk a Blueprint's details, scope, steps, and components in an outline
 - 🎛️ Edit component settings with typed controls driven by Apple's Device Management schema
 - 🧾 Fall back to a Raw JSON editor for components the schema does not describe
+- ➕ Add steps, components, payloads, declarations and settings, pre-filled from Jamf's and Apple's documentation, and move or remove them
+- 🛡️ See errors and warnings as you edit. Errors are things Jamf's documentation says it will refuse and stop Save; everything less certain is a warning
 - 👥 Add or remove scope groups
 - ⚡ Edit activation conditions with a visual editor
 - 🚀 Deploy, Redeploy, Undeploy, or Save and Deploy, each with a confirmation and a read-back of the result
