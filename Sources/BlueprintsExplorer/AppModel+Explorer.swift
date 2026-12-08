@@ -67,6 +67,20 @@ extension AppModel {
         explorerPendingAction = nil
         availableComponentIDs = nil
         homeScreenApps = []
+        explorerReports = [:]
+        explorerReportErrors = [:]
+        explorerReportsUpdated = nil
+        explorerReportsLoading = false
+        showDeploymentStatus = false
+        deviceResults = []
+        deviceResultsBlueprintID = nil
+        deviceResultsLoading = false
+        deviceResultsProgress = nil
+        deviceResultsNote = nil
+        deviceResultsTotal = 0
+        deviceResultsQueue = []
+        deviceResultsDenied = []
+        deviceResultsStop = true
         homeScreenAppsLoaded = false
         homeScreenAppsNote = nil
     }
@@ -86,6 +100,136 @@ extension AppModel {
             homeScreenAppsNote = "Could not load your Jamf Pro apps (\(error.localizedDescription)). Apple's apps are listed, or type a bundle ID. Reading apps needs the Read Mobile Device Apps privilege."
         }
     }
+
+    /// Blueprints that are, or may be, on devices. Ones never deployed have nothing to report.
+    var explorerReportable: [ExplorerBlueprintSummary] { explorerBlueprints.filter { $0.state.uppercased() != "NOT_DEPLOYED" } }
+
+    /// Fetches the status report for every deployed blueprint, one at a time, showing each as it arrives.
+    func loadDeploymentReports() async {
+        guard ready, !explorerReportsLoading else { return }
+        let generation = explorerGeneration
+        explorerReportsLoading = true
+        defer { if generation == explorerGeneration { explorerReportsLoading = false } }
+        guard let platform = try? makePlatform() else { return }
+        for item in explorerReportable {
+            guard generation == explorerGeneration else { return }
+            do {
+                let report = try await platform.blueprintReport(id: item.id)
+                guard generation == explorerGeneration else { return }
+                explorerReports[item.id] = report
+                explorerReportErrors[item.id] = nil
+            } catch {
+                guard generation == explorerGeneration else { return }
+                explorerReportErrors[item.id] = error.localizedDescription
+            }
+        }
+        explorerReportsUpdated = Date()
+    }
+
+    static let deviceResultsPageSize = 100
+    static let deviceResultsMemberCap = 20_000
+
+    /// What went wrong reading one device, kept so the window can say which privilege is missing.
+    private struct DeviceCheck: Sendable {
+        var device: DeviceDeployment?
+        var denied: Set<PlatformCapability> = []
+        var failure: String?
+    }
+
+    /// Names which devices succeeded, are pending or failed for a blueprint. It reads the blueprint's scope groups and
+    /// their member devices, then checks the first page of devices. Use `loadMoreDeviceResults` for the rest.
+    func loadDeviceResults(blueprintID: String) async {
+        guard ready, !deviceResultsLoading else { return }
+        let generation = explorerGeneration
+        deviceResultsLoading = true
+        deviceResultsStop = false
+        deviceResultsBlueprintID = blueprintID
+        deviceResults = []
+        deviceResultsQueue = []
+        deviceResultsTotal = 0
+        deviceResultsDenied = []
+        deviceResultsNote = nil
+        deviceResultsProgress = "Reading the blueprint's scope..."
+        do {
+            let platform = try makePlatform()
+            let blueprint = try await fetchExplorerBlueprint(blueprintID)
+            let groups = ((blueprint["scope"] as? [String: Any])?["deviceGroups"] as? [Any])?.compactMap { $0 as? String } ?? []
+            guard !groups.isEmpty else { deviceResultsNote = "This blueprint is not scoped to any device group."; deviceResultsLoading = false; deviceResultsProgress = nil; return }
+            var ids: [String] = []
+            var seen = Set<String>()
+            for group in groups {
+                let members = try await platform.deviceGroupMemberIDs(groupID: group, limit: Self.deviceResultsMemberCap)
+                for id in members where seen.insert(id).inserted { ids.append(id) }
+                deviceResultsProgress = "Found \(ids.count) devices in scope..."
+            }
+            guard generation == explorerGeneration else { return }
+            guard !ids.isEmpty else { deviceResultsNote = "The scoped groups have no devices."; deviceResultsLoading = false; deviceResultsProgress = nil; return }
+            if ids.count >= Self.deviceResultsMemberCap { ids = Array(ids.prefix(Self.deviceResultsMemberCap)); deviceResultsNote = "Only the first \(Self.deviceResultsMemberCap) devices in scope can be listed." }
+            deviceResultsTotal = ids.count
+            deviceResultsQueue = ids
+            deviceResultsLoading = false
+            await loadMoreDeviceResults(all: false)
+        } catch {
+            guard generation == explorerGeneration else { return }
+            deviceResultsLoading = false
+            deviceResultsProgress = nil
+            if case AppFailure.platform(let issue) = error, let capability = issue.capability { deviceResultsDenied.insert(capability) }
+            deviceResultsNote = "Could not read device results: \(error.localizedDescription)"
+        }
+    }
+
+    /// Checks the next page of devices (or every remaining device) and adds them to the list.
+    func loadMoreDeviceResults(all: Bool) async {
+        guard ready, !deviceResultsLoading, !deviceResultsQueue.isEmpty, let blueprintID = deviceResultsBlueprintID, let platform = try? makePlatform() else { return }
+        let generation = explorerGeneration
+        deviceResultsLoading = true
+        deviceResultsStop = false
+        defer { if generation == explorerGeneration { deviceResultsLoading = false; deviceResultsProgress = nil } }
+        var remaining = all ? deviceResultsQueue.count : min(Self.deviceResultsPageSize, deviceResultsQueue.count)
+        var failures = 0
+        var firstFailure: String?
+        while remaining > 0, !deviceResultsStop {
+            let batch = Array(deviceResultsQueue.prefix(min(6, remaining)))
+            let outcomes = await withTaskGroup(of: DeviceCheck.self) { group in
+                for id in batch {
+                    group.addTask {
+                        var check = DeviceCheck()
+                        let declarations: [[String: Any]]
+                        do { declarations = try await platform.blueprintDeclarations(deviceID: id, blueprintID: blueprintID) } catch {
+                            if case AppFailure.platform(let issue) = error, let capability = issue.capability, issue.status == 403 { check.denied.insert(capability) }
+                            check.failure = error.localizedDescription
+                            return check
+                        }
+                        var name: String?
+                        do { name = try await platform.deviceName(id: id) } catch {
+                            if case AppFailure.platform(let issue) = error, let capability = issue.capability, issue.status == 403 { check.denied.insert(capability) }
+                        }
+                        var device = DeviceDeployment.summarize(id: id, name: name ?? id, declarations: declarations)
+                        device.nameKnown = name != nil
+                        check.device = device
+                        return check
+                    }
+                }
+                var out: [DeviceCheck] = []
+                for await result in group { out.append(result) }
+                return out
+            }
+            guard generation == explorerGeneration else { return }
+            deviceResultsQueue.removeFirst(batch.count)
+            remaining -= batch.count
+            for outcome in outcomes {
+                if let device = outcome.device { deviceResults.append(device) } else { failures += 1; firstFailure = firstFailure ?? outcome.failure }
+                deviceResultsDenied.formUnion(outcome.denied)
+            }
+            deviceResultsProgress = "Checked \(deviceResultsTotal - deviceResultsQueue.count) of \(deviceResultsTotal) devices..."
+        }
+        if failures > 0 {
+            let reason = firstFailure.map { " First error: \($0)" } ?? ""
+            deviceResultsNote = "\(failures) device(s) could not be read and are not listed.\(reason)"
+        }
+    }
+
+    func stopDeviceResults() { deviceResultsStop = true }
 
     func loadJamfCatalogIfNeeded() {
         guard jamfCatalog == nil else { return }
@@ -188,6 +332,7 @@ extension AppModel {
             guard generation == explorerGeneration else { return }
             explorerBlueprints = list.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             AppLogger.blueprint.notice("Explorer loaded \(list.count) blueprint(s)")
+            Task { await loadDeploymentReports() }
         } catch {
             guard generation == explorerGeneration else { return }
             explorerMessage = error.localizedDescription
@@ -327,6 +472,8 @@ extension AppModel {
                 explorerMessage = "\(action.title) was accepted by Jamf, but the state is still \(stateTitle). Jamf applies this in the background; use Reload to check again shortly."
             }
             AppLogger.blueprint.notice("Explorer \(action.rawValue, privacy: .public): \(reachedTarget ? "reached" : "did not yet reach", privacy: .public) the expected state")
+            if action != .save, let report = try? await platform.blueprintReport(id: id), generation == explorerGeneration { explorerReports[id] = report }
+            if action == .undeploy { explorerReports[id] = nil }
             if let summary = ExplorerBlueprintSummary(json: fresh) {
                 if let index = explorerBlueprints.firstIndex(where: { $0.id == summary.id }) { explorerBlueprints[index] = summary }
             }

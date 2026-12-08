@@ -2,7 +2,7 @@ import Foundation
 
 /// Something the Platform API client may be allowed or refused to do.
 enum PlatformCapability: String, CaseIterable, Identifiable, Sendable {
-    case token, groupsRead, blueprintsRead
+    case token, groupsRead, blueprintsRead, devicesRead, declarationsRead
     case blueprintsUpdate, blueprintsDeploy
 
     var id: String { rawValue }
@@ -12,6 +12,8 @@ enum PlatformCapability: String, CaseIterable, Identifiable, Sendable {
         case .token: return "Access token"
         case .groupsRead: return "Device groups (read)"
         case .blueprintsRead: return "Blueprints (read)"
+        case .devicesRead: return "Devices (read)"
+        case .declarationsRead: return "Declaration reports (read)"
         case .blueprintsUpdate: return "Blueprints (update)"
         case .blueprintsDeploy: return "Blueprints (deploy and undeploy)"
         }
@@ -23,6 +25,8 @@ enum PlatformCapability: String, CaseIterable, Identifiable, Sendable {
         case .token: return "a valid Client ID and Client Secret"
         case .groupsRead: return "Inventory > Device Groups: Read"
         case .blueprintsRead: return "Deployment > Blueprints: Read"
+        case .devicesRead: return "Inventory > Devices: Read (devices:read)"
+        case .declarationsRead: return "Declarations: Read (declarations:read)"
         case .blueprintsUpdate: return "Deployment > Blueprints: Update"
         case .blueprintsDeploy: return "Deployment > Blueprints: Deploy"
         }
@@ -41,6 +45,8 @@ enum PlatformCapability: String, CaseIterable, Identifiable, Sendable {
         case .token: return "Signing in to the Platform API"
         case .groupsRead: return "Choosing a target group"
         case .blueprintsRead: return "Browsing Blueprints"
+        case .devicesRead: return "Optional: naming devices in the Devices view of Deployment Status"
+        case .declarationsRead: return "Optional: showing which devices failed and why in the Devices view"
         case .blueprintsUpdate: return "Saving edits in the Blueprints Explorer"
         case .blueprintsDeploy: return "Deploying and undeploying Blueprints"
         }
@@ -69,7 +75,9 @@ struct PlatformIssue: Sendable, Equatable {
     static func capability(path: String, method: String) -> PlatformCapability? {
         let lower = path.lowercased()
         let verb = method.uppercased()
+        if lower.contains("ddm/report") { return .declarationsRead }
         if lower.contains("device-groups") { return .groupsRead }
+        if lower.contains("devices/v1/devices") { return .devicesRead }
         if lower.contains("blueprint-components") { return .blueprintsRead }
         if lower.contains("blueprints") {
             if lower.hasSuffix("/deploy") || lower.hasSuffix("/undeploy") { return .blueprintsDeploy }

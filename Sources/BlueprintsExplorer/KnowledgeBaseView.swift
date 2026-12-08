@@ -88,6 +88,15 @@ struct KnowledgeBaseView: View {
                 "The ... menu beside a step or component moves it up or down, or removes it. Removing only changes the draft until you save, and Revert brings it back.",
                 "A blueprint can have at most 10 steps, and a step 1 to 100 components. Autofill never overwrites a value you typed."
             ])
+            subsection("Deployment status and failures")
+            bullets([
+                "Deployment Status in the footer opens a list of every deployed blueprint with how many devices succeeded, are pending or failed. Failures sort first, and the Failures and Pending tabs narrow the list. Click a blueprint to open it.",
+                "The blueprint list shows the same counts under each name, and they refresh after you deploy or undeploy.",
+                "Devices (on each row, and in the footer for the open blueprint) names the devices that failed, are pending or succeeded. Filter by result, search by name, or copy the names or a CSV.",
+                "Open Error details on a failed device for each failed setting: the step and component, Jamf's error code and message, the channel and the declaration identifier. Copy Error Report copies one device, and Copy Failed Report copies every failed device.",
+                "Large groups load a page of 100 devices at a time. Check next 100 adds the next page, Check all remaining does the rest (Stop ends it early), and up to 20,000 devices in scope can be listed. Filters and search apply to the devices checked so far.",
+                "Counts need blueprints:read. Devices also needs devices:read and declarations:read (and device-groups:read) on the API client. Test Platform API checks them, and the Devices window warns and names what to grant if one is missing."
+            ])
             subsection("Home Screen Layout: apps and web clips")
             bullets([
                 "In a Home Screen Layout payload, the Dock and each page have Add app or web clip... It opens a search over your Jamf Pro apps and Apple's built-in apps. Search by name or bundle ID, click several apps to select them, then add them together.",

@@ -7,6 +7,7 @@ struct BlueprintExplorerView: View {
     @State private var pendingOpenID: String?
     @State private var showProblems = false
     @State private var pendingRemoval: RemovalTarget?
+    @State private var devicesFor: ExplorerBlueprintSummary?
 
     private var filtered: [ExplorerBlueprintSummary] {
         let query = search.trimmingCharacters(in: .whitespaces)
@@ -39,6 +40,10 @@ struct BlueprintExplorerView: View {
             footer
         }
         .task { model.loadExplorerSchemaIfNeeded(); model.loadJamfCatalogIfNeeded(); await model.loadAvailableComponents() }
+        .sheet(item: $devicesFor) { DeviceResultsView(blueprint: $0).environmentObject(model) }
+        .sheet(isPresented: $model.showDeploymentStatus) {
+            DeploymentStatusView { id in Task { await open(id) } }.environmentObject(model)
+        }
         .confirmationDialog(model.explorerPendingAction?.title ?? "", isPresented: Binding(
             get: { model.explorerPendingAction != nil }, set: { if !$0 { model.explorerPendingAction = nil } }), titleVisibility: .visible) {
             Button(model.explorerPendingAction?.title ?? "Continue", role: model.explorerPendingAction == .undeploy ? .destructive : nil) {
@@ -83,6 +88,13 @@ struct BlueprintExplorerView: View {
                             Text(item.name).font(.headline).lineLimit(1)
                             Spacer()
                             stateBadge(item.id == model.explorerSelectedID ? model.explorerSelectedState : item.state)
+                        }
+                        if let report = model.explorerReports[item.id] {
+                            HStack(spacing: 8) {
+                                Label("\(report.succeeded)", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+                                if report.pending > 0 { Label("\(report.pending)", systemImage: "clock.fill").foregroundStyle(.orange) }
+                                if report.failed > 0 { Label("\(report.failed) failed", systemImage: "xmark.octagon.fill").foregroundStyle(.red) }
+                            }.font(.caption2.bold()).labelStyle(.titleAndIcon)
                         }
                         if !item.description.isEmpty { Text(item.description).font(.caption).foregroundStyle(.secondary).lineLimit(2) }
                     }.padding(.vertical, 3).contentShape(Rectangle())
@@ -281,10 +293,20 @@ struct BlueprintExplorerView: View {
         return Binding(get: { (model.explorerValue(at: path) as? String) ?? "" }, set: { model.explorerSet($0, at: path) })
     }
 
+    private var statusTitle: String {
+        let failed = model.explorerReports.values.map(\.failed).reduce(0, +)
+        return failed > 0 ? "Deployment Status (\(failed) failed)" : "Deployment Status"
+    }
+
     private var footer: some View {
         HStack(spacing: 10) {
             if model.explorerWorking { ProgressView().controlSize(.small) }
             Text(model.explorerDirty ? "\(model.explorerChanges.count) unsaved change(s)" : "No unsaved changes").font(.callout).foregroundStyle(.secondary)
+            Button { model.showDeploymentStatus = true } label: { Label(statusTitle, systemImage: "chart.bar.doc.horizontal") }
+                .help("See how many devices succeeded, are pending or failed for every deployed blueprint")
+            Button { devicesFor = model.explorerBlueprints.first { $0.id == model.explorerSelectedID } } label: { Label("Devices", systemImage: "desktopcomputer") }
+                .disabled(model.explorerSelectedID == nil || model.explorerSelectedState == "NOT_DEPLOYED")
+                .help("Name the devices that succeeded, are pending or failed for this blueprint")
             Spacer()
             Button("Revert") { model.discardExplorerChanges() }.disabled(!model.explorerDirty || model.explorerWorking)
             Button("Undeploy") { model.requestExplorerAction(.undeploy) }
