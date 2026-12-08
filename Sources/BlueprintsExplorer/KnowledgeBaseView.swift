@@ -90,7 +90,7 @@ struct KnowledgeBaseView: View {
             ])
             subsection("Deployment status and failures")
             bullets([
-                "Deployment Status in the footer opens a list of every deployed blueprint with how many devices succeeded, are pending or failed. Failures sort first, and the Failures and Pending tabs narrow the list. Click a blueprint to open it.",
+                "Deployment Status in the footer shows how many devices succeeded, are pending or failed for the blueprint you have selected. Only that blueprint is requested from Jamf, so nothing is loaded for the others.",
                 "The blueprint list shows the same counts under each name, and they refresh after you deploy or undeploy.",
                 "Devices (on each row, and in the footer for the open blueprint) names the devices that failed, are pending or succeeded. Filter by result, search by name, or copy the names or a CSV.",
                 "Open Error details on a failed device for each failed setting: the step and component, Jamf's error code and message, the channel and the declaration identifier. Copy Error Report copies one device, and Copy Failed Report copies every failed device.",

@@ -22,12 +22,12 @@ struct BlueprintExplorerView: View {
                     .frame(maxWidth: .infinity, alignment: .leading).background(Color.accentColor.opacity(0.12)).textSelection(.enabled)
             }
             HStack(spacing: 0) {
-                list.frame(width: 270)
+                list.frame(width: 270).clipped()
                 Divider()
                 if model.explorerDraft != nil {
-                    outline.frame(width: 250)
+                    outline.frame(width: 250).clipped()
                     Divider()
-                    editor.frame(maxWidth: .infinity, maxHeight: .infinity)
+                    editor.frame(maxWidth: .infinity, maxHeight: .infinity).clipped()
                 } else {
                     VStack(spacing: 8) {
                         Image(systemName: "square.stack.3d.up").font(.system(size: 40)).foregroundStyle(.secondary)
@@ -42,7 +42,7 @@ struct BlueprintExplorerView: View {
         .task { model.loadExplorerSchemaIfNeeded(); model.loadJamfCatalogIfNeeded(); await model.loadAvailableComponents() }
         .sheet(item: $devicesFor) { DeviceResultsView(blueprint: $0).environmentObject(model) }
         .sheet(isPresented: $model.showDeploymentStatus) {
-            DeploymentStatusView { id in Task { await open(id) } }.environmentObject(model)
+            DeploymentStatusView().environmentObject(model)
         }
         .confirmationDialog(model.explorerPendingAction?.title ?? "", isPresented: Binding(
             get: { model.explorerPendingAction != nil }, set: { if !$0 { model.explorerPendingAction = nil } }), titleVisibility: .visible) {
@@ -168,7 +168,7 @@ struct BlueprintExplorerView: View {
                             } label: { Image(systemName: "ellipsis.circle") }.menuStyle(.borderlessButton).fixedSize().help("Component actions")
                         }.padding(.leading, 18)
                     }
-                    AddComponentMenu(title: "Add component to \((steps[s]["name"] as? String).flatMap { $0.isEmpty ? nil : $0 } ?? "Step \(s + 1)")") { component in
+                    AddComponentMenu(title: "Add component") { component in
                         if let index = model.explorerAddComponent(component, toStep: s) { selection = .component(s, index) }
                     }.padding(.leading, 26).font(.caption)
                 }
@@ -294,7 +294,7 @@ struct BlueprintExplorerView: View {
     }
 
     private var statusTitle: String {
-        let failed = model.explorerReports.values.map(\.failed).reduce(0, +)
+        let failed = model.explorerSelectedID.flatMap { model.explorerReports[$0]?.failed } ?? 0
         return failed > 0 ? "Deployment Status (\(failed) failed)" : "Deployment Status"
     }
 
@@ -303,7 +303,8 @@ struct BlueprintExplorerView: View {
             if model.explorerWorking { ProgressView().controlSize(.small) }
             Text(model.explorerDirty ? "\(model.explorerChanges.count) unsaved change(s)" : "No unsaved changes").font(.callout).foregroundStyle(.secondary)
             Button { model.showDeploymentStatus = true } label: { Label(statusTitle, systemImage: "chart.bar.doc.horizontal") }
-                .help("See how many devices succeeded, are pending or failed for every deployed blueprint")
+                .disabled(model.explorerSelectedID == nil || model.explorerSelectedState == "NOT_DEPLOYED")
+                .help("See how many devices succeeded, are pending or failed for this blueprint")
             Button { devicesFor = model.explorerBlueprints.first { $0.id == model.explorerSelectedID } } label: { Label("Devices", systemImage: "desktopcomputer") }
                 .disabled(model.explorerSelectedID == nil || model.explorerSelectedState == "NOT_DEPLOYED")
                 .help("Name the devices that succeeded, are pending or failed for this blueprint")
