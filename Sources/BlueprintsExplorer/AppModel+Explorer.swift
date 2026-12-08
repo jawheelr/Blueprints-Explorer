@@ -136,8 +136,10 @@ extension AppModel {
     /// Names which devices succeeded, are pending or failed for a blueprint. It reads the blueprint's scope groups and
     /// their member devices, then checks the first page of devices. Use `loadMoreDeviceResults` for the rest.
     func loadDeviceResults(blueprintID: String) async {
-        guard ready, !deviceResultsLoading else { return }
+        guard ready else { return }
         let generation = explorerGeneration
+        let run = UUID()
+        deviceResultsRun = run
         deviceResultsLoading = true
         deviceResultsStop = false
         deviceResultsBlueprintID = blueprintID
@@ -150,6 +152,7 @@ extension AppModel {
         do {
             let platform = try makePlatform()
             let blueprint = try await fetchExplorerBlueprint(blueprintID)
+            guard run == deviceResultsRun else { return }
             let groups = ((blueprint["scope"] as? [String: Any])?["deviceGroups"] as? [Any])?.compactMap { $0 as? String } ?? []
             guard !groups.isEmpty else { deviceResultsNote = "This blueprint is not scoped to any device group."; deviceResultsLoading = false; deviceResultsProgress = nil; return }
             var ids: [String] = []
@@ -157,9 +160,10 @@ extension AppModel {
             for group in groups {
                 let members = try await platform.deviceGroupMemberIDs(groupID: group, limit: Self.deviceResultsMemberCap)
                 for id in members where seen.insert(id).inserted { ids.append(id) }
+                guard run == deviceResultsRun else { return }
                 deviceResultsProgress = "Found \(ids.count) devices in scope..."
             }
-            guard generation == explorerGeneration else { return }
+            guard generation == explorerGeneration, run == deviceResultsRun else { return }
             guard !ids.isEmpty else { deviceResultsNote = "The scoped groups have no devices."; deviceResultsLoading = false; deviceResultsProgress = nil; return }
             if ids.count >= Self.deviceResultsMemberCap { ids = Array(ids.prefix(Self.deviceResultsMemberCap)); deviceResultsNote = "Only the first \(Self.deviceResultsMemberCap) devices in scope can be listed." }
             deviceResultsTotal = ids.count
@@ -167,7 +171,7 @@ extension AppModel {
             deviceResultsLoading = false
             await loadMoreDeviceResults(all: false)
         } catch {
-            guard generation == explorerGeneration else { return }
+            guard generation == explorerGeneration, run == deviceResultsRun else { return }
             deviceResultsLoading = false
             deviceResultsProgress = nil
             if case AppFailure.platform(let issue) = error, let capability = issue.capability { deviceResultsDenied.insert(capability) }
@@ -179,13 +183,14 @@ extension AppModel {
     func loadMoreDeviceResults(all: Bool) async {
         guard ready, !deviceResultsLoading, !deviceResultsQueue.isEmpty, let blueprintID = deviceResultsBlueprintID, let platform = try? makePlatform() else { return }
         let generation = explorerGeneration
+        let run = deviceResultsRun
         deviceResultsLoading = true
         deviceResultsStop = false
-        defer { if generation == explorerGeneration { deviceResultsLoading = false; deviceResultsProgress = nil } }
+        defer { if generation == explorerGeneration, run == deviceResultsRun { deviceResultsLoading = false; deviceResultsProgress = nil } }
         var remaining = all ? deviceResultsQueue.count : min(Self.deviceResultsPageSize, deviceResultsQueue.count)
         var failures = 0
         var firstFailure: String?
-        while remaining > 0, !deviceResultsStop {
+        while remaining > 0, !deviceResultsStop, run == deviceResultsRun {
             let batch = Array(deviceResultsQueue.prefix(min(6, remaining)))
             let outcomes = await withTaskGroup(of: DeviceCheck.self) { group in
                 for id in batch {
@@ -211,7 +216,7 @@ extension AppModel {
                 for await result in group { out.append(result) }
                 return out
             }
-            guard generation == explorerGeneration else { return }
+            guard generation == explorerGeneration, run == deviceResultsRun else { return }
             deviceResultsQueue.removeFirst(batch.count)
             remaining -= batch.count
             for outcome in outcomes {
@@ -220,7 +225,7 @@ extension AppModel {
             }
             deviceResultsProgress = "Checked \(deviceResultsTotal - deviceResultsQueue.count) of \(deviceResultsTotal) devices..."
         }
-        if failures > 0 {
+        if failures > 0, run == deviceResultsRun {
             let reason = firstFailure.map { " First error: \($0)" } ?? ""
             deviceResultsNote = "\(failures) device(s) could not be read and are not listed.\(reason)"
         }

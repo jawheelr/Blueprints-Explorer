@@ -17,7 +17,7 @@ struct DeviceResultsView: View {
     private func count(_ status: DeviceDeployment.Status) -> Int { model.deviceResults.filter { $0.status == status }.count }
 
     private var rows: [DeviceDeployment] {
-        model.deviceResults.filter { device in
+        (model.deviceResultsBlueprintID == blueprint.id ? model.deviceResults : []).filter { device in
             switch filter {
             case .all: break
             case .failed: if device.status != .failed { return false }
@@ -48,19 +48,22 @@ struct DeviceResultsView: View {
                 Spacer()
             }
             HStack {
-                Picker("", selection: $filter) { ForEach(Filter.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().frame(width: 340)
+                Picker("", selection: $filter) { ForEach(Filter.allCases) { Text($0.rawValue).tag($0) } }.pickerStyle(.segmented).labelsHidden().fixedSize()
                 TextField("Search by device name", text: $search).textFieldStyle(.roundedBorder)
             }
             permissionBanner
             if let progress = model.deviceResultsProgress { Label(progress, systemImage: "arrow.triangle.2.circlepath").font(.caption).foregroundStyle(.secondary) }
             if let note = model.deviceResultsNote { Label(note, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true) }
             if rows.isEmpty {
-                Text(model.deviceResultsLoading ? "Loading..." : "No devices match.").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 120)
+                Text(model.deviceResultsLoading ? "Loading..." : "No devices match.").foregroundStyle(.secondary).frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(rows) { device in row(device) }
             }
             pagingBar
             HStack {
+                Button("Copy Complete Report") { copy(completeReport()) }
+                    .disabled(model.deviceResults.isEmpty)
+                    .help("Copy every checked device with its counts, every failing setting, Jamf's reasons and the raw record")
                 Button("Copy Failed Report") { copy(model.deviceResults.filter { $0.status == .failed }.map(\.report).joined(separator: "\n\n")) }
                     .disabled(!model.deviceResults.contains { $0.status == .failed })
                     .help("Copy every failed device with Jamf's full error details")
@@ -71,7 +74,7 @@ struct DeviceResultsView: View {
                 Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
             }
         }
-        .padding(20).frame(width: 760, height: 660)
+        .padding(20).frame(width: 760, height: 660, alignment: .top)
         .task { if model.deviceResultsBlueprintID != blueprint.id { await model.loadDeviceResults(blueprintID: blueprint.id) } }
     }
 
@@ -95,24 +98,28 @@ struct DeviceResultsView: View {
                 Text(device.status.rawValue).font(.caption.bold()).foregroundStyle(color)
             }
             if device.status == .failed || device.status == .pending {
-                Text("\(device.failedDeclarations) of \(device.declarations) settings failed").font(.caption).foregroundStyle(.secondary)
+                Text(device.countsLine).font(.caption).foregroundStyle(.secondary)
             }
             if !device.problems.isEmpty {
-                DisclosureGroup("Error details (\(device.problems.count))") {
-                    VStack(alignment: .leading, spacing: 8) {
-                        ForEach(device.problems) { problem in
-                            VStack(alignment: .leading, spacing: 2) {
-                                Text(problem.location).font(.caption.bold())
-                                Text(problem.headline).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
-                                ForEach(problem.details, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
-                                Text("\(problem.type.isEmpty ? "declaration" : problem.type) · \(problem.channel.isEmpty ? "unknown" : problem.channel) channel · \(problem.status)" + (problem.updated.map { " · \($0)" } ?? ""))
-                                    .font(.caption2).foregroundStyle(.secondary)
-                                Text(problem.identifier).font(.caption2.monospaced()).foregroundStyle(.secondary)
-                            }.textSelection(.enabled)
-                        }
-                        Button("Copy Error Report") { copy(device.report) }.controlSize(.small)
-                    }.padding(.top, 4)
-                }.font(.caption)
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(device.problems) { problem in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(problem.location).font(.caption.bold())
+                            Text(problem.headline).font(.caption).foregroundStyle(.red).fixedSize(horizontal: false, vertical: true)
+                            ForEach(problem.details, id: \.self) { Text($0).font(.caption).foregroundStyle(.secondary) }
+                            ForEach(problem.alsoReported, id: \.self) { Text("Also reported: \($0)").font(.caption).foregroundStyle(.secondary) }
+                            Text("\(problem.type.isEmpty ? "declaration" : problem.type) · \(problem.channel.isEmpty ? "unknown" : problem.channel) channel · \(problem.status)" + (problem.validity.isEmpty ? "" : " · \(problem.validity)") + (problem.updated.map { " · updated \($0)" } ?? "") + (problem.lastReport.map { " · device reported \($0)" } ?? ""))
+                                .font(.caption2).foregroundStyle(.secondary)
+                            Text(problem.identifier).font(.caption2.monospaced()).foregroundStyle(.secondary)
+                            if !problem.raw.isEmpty {
+                                DisclosureGroup("Everything Jamf returned") {
+                                    Text(problem.raw).font(.caption2.monospaced()).frame(maxWidth: .infinity, alignment: .leading)
+                                }.font(.caption2)
+                            }
+                        }.textSelection(.enabled)
+                    }
+                    Button("Copy Error Report") { copy(device.report) }.controlSize(.small)
+                }.padding(.top, 2)
             }
             if device.status == .noReport { Text("This device has not reported anything for this blueprint yet.").font(.caption).foregroundStyle(.secondary) }
         }.padding(.vertical, 3)
@@ -153,6 +160,18 @@ struct DeviceResultsView: View {
             if !model.deviceResultsQueue.isEmpty { Text("Filters and search apply to checked devices only.").font(.caption2).foregroundStyle(.secondary) }
             Spacer()
         }
+    }
+
+    private func completeReport() -> String {
+        let devices = model.deviceResults
+        func n(_ s: DeviceDeployment.Status) -> Int { devices.filter { $0.status == s }.count }
+        var lines = ["Blueprint: \(blueprint.name) (\(blueprint.id))",
+                     "Checked \(devices.count) device(s): \(n(.failed)) failed, \(n(.pending) + n(.noReport)) pending, \(n(.succeeded)) succeeded", ""]
+        let order: [DeviceDeployment.Status] = [.failed, .pending, .noReport, .succeeded]
+        for device in devices.sorted(by: { (order.firstIndex(of: $0.status) ?? 0, $0.name) < (order.firstIndex(of: $1.status) ?? 0, $1.name) }) {
+            lines.append(device.report); lines.append("")
+        }
+        return lines.joined(separator: "\n")
     }
 
     private func copy(_ text: String) {
