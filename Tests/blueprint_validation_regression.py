@@ -44,7 +44,7 @@ checks = {
     'home screen documented': 'Home Screen Layout: apps and web clips' in kb,
     'deployment status is shown': 'struct DeploymentStatusView' in read('DeploymentStatusView.swift') and 'DeploymentStatusView' in view and 'blueprints/v1/blueprints/' in api and '/report' in api,
     'status counts are read from the report': all(x in read('BlueprintExplorerModels.swift') for x in ('struct DeploymentReport', 'succeeded', 'pending', 'failed')),
-    'status is refreshed after deploy and list load': model.count('loadDeploymentReports') >= 2 and 'blueprintReport(id: id)' in model,
+    'status is loaded for the selected blueprint only': model.count('loadDeploymentReport(id:') >= 2 and 'loadDeploymentReports' not in model and 'blueprintReport(id: id)' in model,
     'device names are listed': 'struct DeviceResultsView' in read('DeviceResultsView.swift') and 'ddm/report/v1/devices/' in api and 'device-groups/v1/device-groups/' in api and 'loadDeviceResults' in model,
     'failure reasons ignore not-applicable codes': 'Info.DeclarationNotInstalled' in read('BlueprintExplorerModels.swift'),
     'failed devices show full error details': all(x in read('BlueprintExplorerModels.swift') for x in ('struct DeclarationProblem', 'var report: String', 'Jamf gave no reason')) and 'Error details' in read('DeviceResultsView.swift') and 'Copy Failed Report' in read('DeviceResultsView.swift'),

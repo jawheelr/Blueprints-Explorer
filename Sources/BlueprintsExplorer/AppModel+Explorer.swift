@@ -104,24 +104,21 @@ extension AppModel {
     /// Blueprints that are, or may be, on devices. Ones never deployed have nothing to report.
     var explorerReportable: [ExplorerBlueprintSummary] { explorerBlueprints.filter { $0.state.uppercased() != "NOT_DEPLOYED" } }
 
-    /// Fetches the status report for every deployed blueprint, one at a time, showing each as it arrives.
-    func loadDeploymentReports() async {
+    /// Fetches the status report for one blueprint. Only the blueprint being looked at is ever requested.
+    func loadDeploymentReport(id: String) async {
         guard ready, !explorerReportsLoading else { return }
         let generation = explorerGeneration
         explorerReportsLoading = true
         defer { if generation == explorerGeneration { explorerReportsLoading = false } }
         guard let platform = try? makePlatform() else { return }
-        for item in explorerReportable {
+        do {
+            let report = try await platform.blueprintReport(id: id)
             guard generation == explorerGeneration else { return }
-            do {
-                let report = try await platform.blueprintReport(id: item.id)
-                guard generation == explorerGeneration else { return }
-                explorerReports[item.id] = report
-                explorerReportErrors[item.id] = nil
-            } catch {
-                guard generation == explorerGeneration else { return }
-                explorerReportErrors[item.id] = error.localizedDescription
-            }
+            explorerReports[id] = report
+            explorerReportErrors[id] = nil
+        } catch {
+            guard generation == explorerGeneration else { return }
+            explorerReportErrors[id] = error.localizedDescription
         }
         explorerReportsUpdated = Date()
     }
@@ -332,7 +329,6 @@ extension AppModel {
             guard generation == explorerGeneration else { return }
             explorerBlueprints = list.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
             AppLogger.blueprint.notice("Explorer loaded \(list.count) blueprint(s)")
-            Task { await loadDeploymentReports() }
         } catch {
             guard generation == explorerGeneration else { return }
             explorerMessage = error.localizedDescription
@@ -352,6 +348,7 @@ extension AppModel {
             explorerSelectedID = id
             explorerDraft = object
             explorerOriginal = object
+            if explorerSelectedState != "NOT_DEPLOYED" { Task { await loadDeploymentReport(id: id) } }
         } catch {
             guard generation == explorerGeneration else { return }
             explorerMessage = error.localizedDescription
