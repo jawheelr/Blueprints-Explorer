@@ -10,6 +10,8 @@ content = (src / 'ContentView.swift').read_text()
 kb = (src / 'KnowledgeBaseView.swift').read_text()
 checks = {
     'capabilities': all(c in issue for c in ['groupsRead', 'blueprintsRead', 'blueprintsUpdate', 'blueprintsDeploy']),
+    'device and declaration capabilities': all(c in issue for c in ['devicesRead', 'declarationsRead', 'devices:read', 'declarations:read']) and 'ddm/report' in issue,
+    'device and declaration probes': 'devices/v1/devices' in api and 'ddm/report/v1/devices/00000000' in api,
     'grant text': 'Inventory > Device Groups: Read' in issue and 'Deployment > Blueprints: Deploy' in issue,
     'classifier': 'static func classify(status: Int' in issue and 'case 403:' in issue and 'case 429:' in issue,
     'token message': 'Jamf did not issue an access token' in issue,

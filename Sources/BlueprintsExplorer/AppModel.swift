@@ -30,6 +30,20 @@ final class AppModel: ObservableObject {
     @Published var jamfCatalog: JamfComponentCatalog? { didSet { explorerRevalidate() } }
     /// Component identifiers the tenant offers, once loaded. Nil means not known yet.
     @Published var availableComponentIDs: Set<String>? { didSet { explorerRevalidate() } }
+    @Published var deviceResults: [DeviceDeployment] = []
+    @Published var deviceResultsBlueprintID: String?
+    @Published var deviceResultsLoading = false
+    @Published var deviceResultsProgress: String?
+    @Published var deviceResultsNote: String?
+    @Published var deviceResultsTotal = 0
+    @Published var deviceResultsDenied: Set<PlatformCapability> = []
+    var deviceResultsQueue: [String] = []
+    var deviceResultsStop = false
+    @Published var showDeploymentStatus = false
+    @Published var explorerReports: [String: DeploymentReport] = [:]
+    @Published var explorerReportErrors: [String: String] = [:]
+    @Published var explorerReportsLoading = false
+    @Published var explorerReportsUpdated: Date?
     @Published var homeScreenApps: [HomeScreenApp] = []
     @Published var homeScreenAppsLoading = false
     @Published var homeScreenAppsNote: String?
