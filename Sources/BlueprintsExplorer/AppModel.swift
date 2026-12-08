@@ -39,6 +39,8 @@ final class AppModel: ObservableObject {
     @Published var deviceResultsDenied: Set<PlatformCapability> = []
     var deviceResultsQueue: [String] = []
     var deviceResultsStop = false
+    /// Identifies the latest device check, so one that was superseded by another blueprint never writes its results.
+    var deviceResultsRun = UUID()
     @Published var showDeploymentStatus = false
     @Published var explorerReports: [String: DeploymentReport] = [:]
     @Published var explorerReportErrors: [String: String] = [:]
