@@ -330,8 +330,11 @@ final class AppModel: ObservableObject {
     /// Loads the device groups (for the scope editor) and the Blueprint list.
     func load() async {
         guard ready else { showConnections = true; return }
-        await loadGroups()
+        // Device groups are only needed by the scope editor, so they load alongside the blueprint list
+        // instead of holding it up.
+        let groups = Task { await loadGroups() }
         await loadExplorerList()
+        _ = groups
         if explorerMessage == nil {
             status = "Loaded \(explorerBlueprints.count) Blueprint(s) from \(activeConnectionName)."
         }
@@ -340,6 +343,7 @@ final class AppModel: ObservableObject {
     private func loadGroups() async {
         var loaded: [DeviceGroup] = []
         var page = 0
+        let connection = activeConnectionID
         do {
             let platform = try makePlatform()
             while page < 50 {
@@ -350,6 +354,7 @@ final class AppModel: ObservableObject {
                 page += 1
                 if !result.hasMore || additions.isEmpty { break }
             }
+            guard connection == activeConnectionID else { return }
             allGroups = loaded
             AppLogger.groups.info("Loaded \(loaded.count) Platform groups")
         } catch {
