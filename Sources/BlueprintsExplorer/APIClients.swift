@@ -51,6 +51,7 @@ actor PlatformClient {
 
     init(url: String, clientID: String, clientSecret: String, environmentID: String) throws {
         let value = try Validators.platformBaseURL(url)
+        let environmentID = environmentID.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !environmentID.isEmpty else {
             throw AppFailure.message("Platform API requires a Platform Environment ID.")
         }
@@ -78,29 +79,28 @@ actor PlatformClient {
             return checks
         }
         let one = [URLQueryItem(name: "page", value: "0"), URLQueryItem(name: "page-size", value: "1")]
-        do {
-            _ = try await request(path: "device-groups/v1/device-groups", method: "GET", body: nil, queryItems: one)
-            checks.append(PermissionCheck(capability: .groupsRead, state: .ok))
-        } catch { checks.append(PermissionCheck.result(.groupsRead, error: error)) }
-        do {
-            _ = try await request(path: "blueprints/v1/blueprints", method: "GET", body: nil, queryItems: one)
-            checks.append(PermissionCheck(capability: .blueprintsRead, state: .ok))
-        } catch { checks.append(PermissionCheck.result(.blueprintsRead, error: error)) }
-        do {
-            _ = try await request(path: "devices/v1/devices", method: "GET", body: nil, queryItems: one)
-            checks.append(PermissionCheck(capability: .devicesRead, state: .ok))
-        } catch { checks.append(PermissionCheck.result(.devicesRead, error: error)) }
+        // The token is cached now, so the four read checks run side by side instead of one after another.
+        async let groups = probe(.groupsRead, path: "device-groups/v1/device-groups", query: one)
+        async let blueprints = probe(.blueprintsRead, path: "blueprints/v1/blueprints", query: one)
+        async let devices = probe(.devicesRead, path: "devices/v1/devices", query: one)
         // A device that does not exist gives 404 when allowed and 403 when not, so this reads nothing real.
-        do {
-            _ = try await request(path: "ddm/report/v1/devices/00000000-0000-0000-0000-000000000000/declarations", method: "GET", body: nil,
-                                  queryItems: [URLQueryItem(name: "size", value: "1")])
-            checks.append(PermissionCheck(capability: .declarationsRead, state: .ok))
-        } catch {
-            if case AppFailure.platform(let issue) = error, issue.status != 401, issue.status != 403 {
-                checks.append(PermissionCheck(capability: .declarationsRead, state: .ok))
-            } else { checks.append(PermissionCheck.result(.declarationsRead, error: error)) }
-        }
+        async let declarations = probe(.declarationsRead, path: "ddm/report/v1/devices/00000000-0000-0000-0000-000000000000/declarations",
+                                       query: [URLQueryItem(name: "size", value: "1")], notFoundIsOK: true)
+        checks += await [groups, blueprints, devices, declarations]
         return checks
+    }
+
+    private func probe(_ capability: PlatformCapability, path: String, query: [URLQueryItem], notFoundIsOK: Bool = false) async -> PermissionCheck {
+        do {
+            _ = try await request(path: path, method: "GET", body: nil, queryItems: query)
+            return PermissionCheck(capability: capability, state: .ok)
+        } catch {
+            if notFoundIsOK, case AppFailure.platform(let issue) = error, issue.status != 401, issue.status != 403,
+               !issue.raw.contains("ENVIRONMENT_NOT_FOUND") {
+                return PermissionCheck(capability: capability, state: .ok)
+            }
+            return PermissionCheck.result(capability, error: error)
+        }
     }
 
     struct DeviceGroupPage: Sendable {
