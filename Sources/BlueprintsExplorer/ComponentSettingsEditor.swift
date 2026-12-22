@@ -336,6 +336,8 @@ private struct ConfigNodeView: View {
                                               set: { model.explorerSet(numeric ? (JSONTree.number(from: $0) ?? $0) : $0, at: childPath) })) {
                     ForEach(choices.contains(text) ? choices : [text] + choices, id: \.self) { Text($0).tag($0) }
                 }.labelsHidden().fixedSize()
+                // A number saved as text (for example "2") is converted to a real number as soon as it is shown.
+                .onAppear { if numeric, let number = JSONTree.number(from: text) { model.explorerSet(number, at: childPath) } }
             } else {
                 TextField("", text: Binding(get: { (model.explorerValue(at: childPath) as? String) ?? text },
                                             set: { model.explorerSet($0, at: childPath) })).textFieldStyle(.roundedBorder)
