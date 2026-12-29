@@ -177,6 +177,7 @@ struct ConnectionsView: View {
                 LabeledContent("Automatic backup") {
                     Text(model.backupAutomatic ? "On, before the first edit" : "Off").foregroundStyle(model.backupAutomatic ? .green : .secondary)
                 }
+                LabeledContent("Versions kept") { Text(BlueprintBackup.keepLabel(model.backupKeep)) }
                 HStack { Spacer(); Button("Backup Settings...") { model.showBackupSetup = true } }
                 hint("Editing stays locked until a backup folder is chosen.")
             } header: { sectionHeader("Backups", "externaldrive.fill", .teal) }

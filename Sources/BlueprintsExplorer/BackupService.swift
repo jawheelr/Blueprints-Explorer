@@ -5,6 +5,12 @@ import AppKit
 enum BlueprintBackup {
     static let folderKey = "backupFolderPath"
     static let automaticKey = "backupAutomatic"
+    static let keepKey = "backupKeep"
+    /// Versions kept per blueprint when the user has not chosen. Zero means keep everything.
+    static let defaultKeep = 10
+    static let keepChoices = [1, 3, 5, 10, 25, 50, 0]
+
+    static func keepLabel(_ keep: Int) -> String { keep == 0 ? "Keep all" : (keep == 1 ? "1 version" : "\(keep) versions") }
 
     /// Where the folder picker starts. The user still has to confirm a folder.
     static var suggestedFolder: URL {
@@ -60,15 +66,110 @@ enum BlueprintBackup {
         try Data(text.utf8).write(to: file, options: .atomic)
         return file
     }
+    // MARK: Versions
+
+    struct Version: Identifiable {
+        let url: URL
+        let date: Date
+        /// True when the file came from a Back Up All Blueprints folder.
+        let fromFullBackup: Bool
+        let name: String
+        let stepCount: Int
+        var id: URL { url }
+    }
+
+    private static let stampFormat: DateFormatter = {
+        let formatter = DateFormatter()
+        formatter.locale = Locale(identifier: "en_US_POSIX")
+        formatter.dateFormat = "yyyy-MM-dd HH-mm-ss"
+        return formatter
+    }()
+
+    private static let stampPattern = try! NSRegularExpression(pattern: "(\\d{4}-\\d{2}-\\d{2} \\d{2}-\\d{2}-\\d{2})")
+    private static let fullFolderPattern = try! NSRegularExpression(pattern: "^All blueprints \\d{4}-\\d{2}-\\d{2} \\d{2}-\\d{2}-\\d{2}( \\(\\d+\\))?$")
+
+    static func date(inName name: String) -> Date? {
+        let range = NSRange(name.startIndex..., in: name)
+        guard let match = stampPattern.firstMatch(in: name, range: range), let r = Range(match.range(at: 1), in: name) else { return nil }
+        return stampFormat.date(from: String(name[r]))
+    }
+
+    private static func connectionFolder(_ folder: String, _ connection: String) -> URL {
+        URL(fileURLWithPath: folder, isDirectory: true).appendingPathComponent(safeName(connection), isDirectory: true)
+    }
+
+    private static func isFullFolder(_ url: URL) -> Bool {
+        let name = url.lastPathComponent
+        return fullFolderPattern.firstMatch(in: name, range: NSRange(name.startIndex..., in: name)) != nil
+    }
+
+    private static func read(_ url: URL) -> [String: Any]? {
+        guard let data = try? Data(contentsOf: url) else { return nil }
+        return (try? JSONSerialization.jsonObject(with: data)) as? [String: Any]
+    }
+
+    /// Every saved copy of one blueprint (matched by its id, not its name), newest first.
+    static func versions(of id: String, folder: String, connection: String) -> [Version] {
+        let fm = FileManager.default
+        let base = connectionFolder(folder, connection)
+        guard let entries = try? fm.contentsOfDirectory(at: base, includingPropertiesForKeys: [.contentModificationDateKey, .isDirectoryKey]) else { return [] }
+        var found: [Version] = []
+        func consider(_ url: URL, full: Bool, fallback: Date?) {
+            guard url.pathExtension.lowercased() == "json", let object = read(url), object["id"] as? String == id else { return }
+            let modified = (try? url.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+            let date = date(inName: full ? url.deletingLastPathComponent().lastPathComponent : url.lastPathComponent) ?? fallback ?? modified ?? .distantPast
+            found.append(Version(url: url, date: date, fromFullBackup: full, name: (object["name"] as? String) ?? url.deletingPathExtension().lastPathComponent,
+                                 stepCount: (object["steps"] as? [Any])?.count ?? 0))
+        }
+        for entry in entries {
+            let isDirectory = (try? entry.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true
+            if isDirectory {
+                guard isFullFolder(entry), let inner = try? fm.contentsOfDirectory(at: entry, includingPropertiesForKeys: nil) else { continue }
+                inner.forEach { consider($0, full: true, fallback: nil) }
+            } else {
+                consider(entry, full: false, fallback: nil)
+            }
+        }
+        return found.sorted { $0.date > $1.date }
+    }
+
+    /// Moves the oldest saved copies of one blueprint to the Trash so only `keep` remain. Returns how many were removed.
+    @discardableResult
+    static func prune(id: String, folder: String, connection: String, keep: Int) -> Int {
+        guard keep > 0 else { return 0 }
+        let singles = versions(of: id, folder: folder, connection: connection).filter { !$0.fromFullBackup }
+        guard singles.count > keep else { return 0 }
+        var removed = 0
+        for old in singles.dropFirst(keep) where (try? FileManager.default.trashItem(at: old.url, resultingItemURL: nil)) != nil { removed += 1 }
+        return removed
+    }
+
+    /// Moves the oldest "All blueprints" folders to the Trash so only `keep` remain.
+    @discardableResult
+    static func pruneFullBackups(folder: String, connection: String, keep: Int) -> Int {
+        guard keep > 0, let entries = try? FileManager.default.contentsOfDirectory(at: connectionFolder(folder, connection), includingPropertiesForKeys: nil) else { return 0 }
+        let full = entries.filter(isFullFolder).sorted { $0.lastPathComponent > $1.lastPathComponent }
+        var removed = 0
+        for old in full.dropFirst(keep) where (try? FileManager.default.trashItem(at: old, resultingItemURL: nil)) != nil { removed += 1 }
+        return removed
+    }
+
+    /// Reads a backup file for restoring.
+    static func load(_ url: URL) throws -> [String: Any] {
+        guard let object = read(url), object["steps"] != nil else { throw AppFailure.message("This file is not a blueprint backup.") }
+        return object
+    }
 }
 
 extension AppModel {
     /// Backups are ready: a usable folder has been chosen.
     var backupConfigured: Bool { BlueprintBackup.isUsable(backupFolderPath) }
 
-    func saveBackupSettings(folder: String, automatic: Bool) {
+    func saveBackupSettings(folder: String, automatic: Bool, keep: Int) {
         backupFolderPath = folder
         backupAutomatic = automatic
+        backupKeep = keep
+        UserDefaults.standard.set(keep, forKey: BlueprintBackup.keepKey)
         UserDefaults.standard.set(folder, forKey: BlueprintBackup.folderKey)
         UserDefaults.standard.set(automatic, forKey: BlueprintBackup.automaticKey)
     }
@@ -82,7 +183,8 @@ extension AppModel {
         explorerBackedUpKey = key
         do {
             let file = try BlueprintBackup.write(original, folder: folder, connection: activeConnectionName)
-            explorerMessage = "Backed up the original to \(file.path) before your first edit."
+            let trimmed = BlueprintBackup.prune(id: id, folder: folder, connection: activeConnectionName, keep: backupKeep)
+            explorerMessage = "Backed up the original to \(file.path) before your first edit." + pruneNote(trimmed)
             AppLogger.blueprint.notice("Explorer backed up a blueprint before editing")
         } catch {
             explorerMessage = "The automatic backup failed, so your edit is not backed up: \(error.localizedDescription)"
@@ -96,7 +198,8 @@ extension AppModel {
         guard let original = explorerOriginal else { explorerMessage = "Open a blueprint first."; return }
         do {
             let file = try BlueprintBackup.write(original, folder: folder, connection: activeConnectionName)
-            explorerMessage = "Backed up \((original["name"] as? String) ?? "the blueprint") to \(file.path)."
+            let trimmed = (original["id"] as? String).map { BlueprintBackup.prune(id: $0, folder: folder, connection: activeConnectionName, keep: backupKeep) } ?? 0
+            explorerMessage = "Backed up \((original["name"] as? String) ?? "the blueprint") to \(file.path)." + pruneNote(trimmed)
         } catch {
             explorerMessage = "The backup failed: \(error.localizedDescription)"
         }
@@ -128,13 +231,34 @@ extension AppModel {
                     saved += 1
                 } catch { failed.append(item.name) }
             }
-            explorerMessage = "Backed up \(saved) of \(list.count) blueprints to \(target.path)."
+            let trimmed = BlueprintBackup.pruneFullBackups(folder: folder, connection: activeConnectionName, keep: backupKeep)
+            explorerMessage = "Backed up \(saved) of \(list.count) blueprints to \(target.path)." + pruneNote(trimmed, noun: "full backup")
                 + (failed.isEmpty ? "" : " These could not be backed up: " + failed.joined(separator: ", ") + ".")
             AppLogger.blueprint.notice("Explorer backed up \(saved) blueprint(s), \(failed.count) failed")
         } catch {
             guard generation == explorerGeneration else { return }
             explorerMessage = "Back up failed: \(error.localizedDescription)"
         }
+    }
+
+    private func pruneNote(_ count: Int, noun: String = "older version") -> String {
+        count == 0 ? "" : " Moved \(count) \(noun)\(count == 1 ? "" : "s") to the Trash to keep the newest \(backupKeep)."
+    }
+
+    /// Puts a saved copy into the editor as unsaved edits. Jamf is not changed until the user saves.
+    func restoreBackup(_ backup: [String: Any]) {
+        guard backupConfigured else { showBackupSetup = true; return }
+        guard let current = explorerDraft, let id = explorerSelectedID else { explorerMessage = "Open a blueprint first."; return }
+        guard (backup["id"] as? String) == nil || (backup["id"] as? String) == id else {
+            explorerMessage = "That backup belongs to a different blueprint, so it was not loaded."
+            return
+        }
+        var restored = current
+        for key in BlueprintDiff.comparedKeys { if let value = backup[key] { restored[key] = value } else { restored.removeValue(forKey: key) } }
+        explorerDraft = restored
+        explorerMessage = explorerDirty
+            ? "Loaded the backup into the editor. Review it, then choose Save Changes to send it to Jamf (you will see every difference first)."
+            : "That backup matches what Jamf holds now, so nothing changed."
     }
 
     func showBackupsInFinder() {
@@ -149,6 +273,7 @@ struct BackupSetupView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var path = ""
     @State private var automatic = true
+    @State private var keep = BlueprintBackup.defaultKeep
     @State private var problem: String?
 
     private var usable: Bool { BlueprintBackup.isUsable(path) }
@@ -185,6 +310,19 @@ struct BackupSetupView: View {
                     }
                 }.padding(6)
             }
+            GroupBox {
+                HStack(alignment: .top) {
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Versions to keep").font(.headline)
+                        Text("Each blueprint keeps this many saved copies. When a new one is made, the oldest extra copies are moved to the Trash. \"Keep all\" never removes anything.")
+                            .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+                    }
+                    Spacer()
+                    Picker("Versions to keep", selection: $keep) {
+                        ForEach(BlueprintBackup.keepChoices, id: \.self) { Text(BlueprintBackup.keepLabel($0)).tag($0) }
+                    }.labelsHidden().frame(width: 130)
+                }.padding(6)
+            }
             Text("Editing is turned off until a backup folder is set.").font(.callout).foregroundStyle(.orange)
             HStack {
                 Spacer()
@@ -193,7 +331,7 @@ struct BackupSetupView: View {
             }
         }
         .padding(24).frame(width: 600)
-        .onAppear { path = model.backupFolderPath ?? ""; automatic = model.backupAutomatic; if !path.isEmpty { validate() } }
+        .onAppear { path = model.backupFolderPath ?? ""; automatic = model.backupAutomatic; keep = model.backupKeep; if !path.isEmpty { validate() } }
     }
 
     private func choose() {
@@ -212,7 +350,95 @@ struct BackupSetupView: View {
     private func save() {
         validate()
         guard problem == nil else { return }
-        model.saveBackupSettings(folder: path, automatic: automatic)
+        model.saveBackupSettings(folder: path, automatic: automatic, keep: keep)
         dismiss()
+    }
+}
+
+
+/// Lists saved copies of the open blueprint and loads one into the editor.
+struct RestoreBackupView: View {
+    @EnvironmentObject private var model: AppModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var versions: [BlueprintBackup.Version] = []
+    @State private var loading = true
+    @State private var selected: URL?
+    @State private var problem: String?
+
+    private static let dateFormat: DateFormatter = {
+        let formatter = DateFormatter(); formatter.dateStyle = .medium; formatter.timeStyle = .medium; return formatter
+    }()
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            HStack(spacing: 10) {
+                Image(systemName: "arrow.uturn.backward.circle.fill").font(.largeTitle).foregroundStyle(.teal)
+                VStack(alignment: .leading) {
+                    Text("Restore from a backup").font(.title2.bold())
+                    Text((model.explorerDraft?["name"] as? String) ?? "Blueprint").foregroundStyle(.secondary)
+                }
+            }
+            Text("The chosen copy is loaded into the editor as unsaved edits. Jamf is not changed until you choose Save Changes, and you will see every difference first.")
+                .font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+            if model.explorerDirty {
+                Label("You have unsaved edits. Restoring replaces them.", systemImage: "exclamationmark.triangle.fill").font(.callout).foregroundStyle(.orange)
+            }
+            if !model.backupConfigured {
+                Label("Choose a backup folder first.", systemImage: "externaldrive.badge.exclamationmark").foregroundStyle(.orange)
+            } else if loading {
+                ProgressView("Looking for backups…").frame(maxWidth: .infinity, minHeight: 120)
+            } else if versions.isEmpty {
+                Text("No backups of this blueprint were found in the backup folder yet.").foregroundStyle(.secondary).frame(maxWidth: .infinity, minHeight: 120)
+            } else {
+                List(versions, selection: $selected) { version in
+                    HStack {
+                        Image(systemName: version.fromFullBackup ? "square.stack.3d.up.fill" : "doc.text.fill").foregroundStyle(version.fromFullBackup ? .purple : .teal)
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(Self.dateFormat.string(from: version.date)).font(.body)
+                            Text("\(version.stepCount) step\(version.stepCount == 1 ? "" : "s") · " + (version.fromFullBackup ? "From Back Up All Blueprints" : "Backup of this blueprint"))
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }.tag(version.url)
+                }.frame(minHeight: 200, maxHeight: 300)
+            }
+            if let problem { Label(problem, systemImage: "xmark.octagon.fill").foregroundStyle(.red).font(.caption) }
+            HStack {
+                Button("Choose a File…") { chooseFile() }
+                Button("Show in Finder") { model.showBackupsInFinder() }
+                Spacer()
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Load Into Editor") { restore() }.buttonStyle(.borderedProminent)
+                    .disabled(selected == nil).keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(22).frame(width: 600)
+        .task {
+            guard let id = model.explorerSelectedID, let folder = model.backupFolderPath else { loading = false; return }
+            let connection = model.activeConnectionName
+            versions = await Task.detached { BlueprintBackup.versions(of: id, folder: folder, connection: connection) }.value
+            selected = versions.first?.url
+            loading = false
+        }
+    }
+
+    private func restore() {
+        guard let url = selected else { return }
+        load(url)
+    }
+
+    private func load(_ url: URL) {
+        do {
+            let backup = try BlueprintBackup.load(url)
+            model.restoreBackup(backup)
+            dismiss()
+        } catch { problem = error.localizedDescription }
+    }
+
+    private func chooseFile() {
+        let panel = NSOpenPanel()
+        panel.canChooseFiles = true; panel.canChooseDirectories = false; panel.allowedContentTypes = [.json]
+        panel.message = "Choose a blueprint backup file."
+        if let folder = model.backupFolderPath { panel.directoryURL = URL(fileURLWithPath: folder) }
+        if panel.runModal() == .OK, let url = panel.url { load(url) }
     }
 }
