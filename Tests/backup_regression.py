@@ -21,6 +21,16 @@ checks = {
     'connections colour': 'sectionHeader(' in conn and 'statusBadge' in conn,
     'readme minimum and tested': 'macOS 26 or later' in readme and 'macOS 26 and macOS 27' in readme,
 }
+diff = (src / 'BlueprintDiff.swift').read_text()
+checks.update({
+    'diff review sheet': 'struct ChangeReviewView' in diff and 'ChangeReviewView(action' in view and 'Review your changes' in diff,
+    'save uses review, deploy keeps dialog': 'explorerPendingAction == .save || model.explorerPendingAction == .saveAndDeploy' in view,
+    'restore button and sheet': 'RestoreBackupView()' in view and 'struct RestoreBackupView' in backup and 'func restoreBackup' in backup,
+    'restore does not call Jamf': 'updateBlueprint' not in backup,
+    'versions kept setting': 'Versions to keep' in backup and 'backupKeep' in main and 'func prune(' in backup,
+    'pruning goes to trash': 'trashItem' in backup,
+    'readme versions restore review': all(t in readme for t in ['Versions to keep', 'Load Into Editor', 'Review your changes']),
+})
 failed = [name for name, ok in checks.items() if not ok]
 if failed:
     raise SystemExit('FAILED: ' + ', '.join(failed))

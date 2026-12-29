@@ -33,6 +33,14 @@ Before you can edit, Blueprints Explorer asks you to choose a backup folder. Edi
 
 Files are pretty-printed JSON, saved in a subfolder for each connection and named like `Blueprint name - 2026-12-29 14-05-12.json`.
 
+**Versions.** Each backup is a new version, so earlier ones are kept. In the backup settings, **Versions to keep** sets how many copies of each blueprint are kept (1, 3, 5, 10, 25, 50 or all; the default is 10). When a new copy is made, older extras are moved to the Trash, not deleted for good. The same number applies to the Back Up All Blueprints folders.
+
+**Restore.** **Restore** in the bottom bar lists the saved copies of the open blueprint, newest first. Choose one and **Load Into Editor**: it appears as unsaved edits, and Jamf is not changed until you save. **Choose a File…** loads any backup file for that blueprint.
+
+## 🔍 Review before saving
+
+**Save Changes** and **Save and Deploy** first open a **Review your changes** window. It lists every addition, change and removal compared with what Jamf holds, with the old and new values, for example `Step 1 › Component 2 (Passcode) › minLength  6 → 8`. Nothing is sent to Jamf until you approve it there.
+
 ---
 
 ## 📋 Requirements

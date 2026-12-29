@@ -29,6 +29,8 @@ final class AppModel: ObservableObject {
     /// Where blueprint backups are saved. Nil until the user chooses a folder, and editing is locked until then.
     @Published var backupFolderPath: String? = UserDefaults.standard.string(forKey: BlueprintBackup.folderKey)
     @Published var backupAutomatic: Bool = UserDefaults.standard.object(forKey: BlueprintBackup.automaticKey) as? Bool ?? true
+    /// Saved copies kept per blueprint. Zero keeps all of them.
+    @Published var backupKeep: Int = UserDefaults.standard.object(forKey: BlueprintBackup.keepKey) as? Int ?? BlueprintBackup.defaultKeep
     @Published var showBackupSetup = false
     /// "id|updated" of the blueprint version that was last backed up automatically, so one version is saved once.
     var explorerBackedUpKey: String?

@@ -8,6 +8,7 @@ struct BlueprintExplorerView: View {
     @State private var showProblems = false
     @State private var pendingRemoval: RemovalTarget?
     @State private var devicesFor: ExplorerBlueprintSummary?
+    @State private var showRestore = false
     @State private var confirmReload = false
     // Column widths are a user preference. The defaults are what the app always used.
     static let defaultListWidth = 270.0, defaultOutlineWidth = 250.0
@@ -49,8 +50,15 @@ struct BlueprintExplorerView: View {
         .sheet(isPresented: $model.showDeploymentStatus) {
             DeploymentStatusView().environmentObject(model)
         }
+        .sheet(isPresented: Binding(
+            get: { model.explorerPendingAction == .save || model.explorerPendingAction == .saveAndDeploy },
+            set: { if !$0, model.explorerPendingAction == .save || model.explorerPendingAction == .saveAndDeploy { model.explorerPendingAction = nil } })) {
+            if let action = model.explorerPendingAction { ChangeReviewView(action: action).environmentObject(model) }
+        }
+        .sheet(isPresented: $showRestore) { RestoreBackupView().environmentObject(model) }
         .confirmationDialog(model.explorerPendingAction?.title ?? "", isPresented: Binding(
-            get: { model.explorerPendingAction != nil }, set: { if !$0 { model.explorerPendingAction = nil } }), titleVisibility: .visible) {
+            get: { model.explorerPendingAction == .deploy || model.explorerPendingAction == .undeploy },
+            set: { if !$0, model.explorerPendingAction == .deploy || model.explorerPendingAction == .undeploy { model.explorerPendingAction = nil } }), titleVisibility: .visible) {
             Button(model.explorerPendingAction?.title ?? "Continue", role: model.explorerPendingAction == .undeploy ? .destructive : nil) {
                 if let action = model.explorerPendingAction { Task { await model.confirmExplorerAction(action) } }
             }
@@ -73,17 +81,7 @@ struct BlueprintExplorerView: View {
 
     private var confirmMessage: String {
         guard let action = model.explorerPendingAction else { return "" }
-        var text = action.detail
-        if action == .save || action == .saveAndDeploy {
-            let changes = model.explorerChanges
-            text += "\n\nChanged: " + changes.prefix(8).joined(separator: ", ") + (changes.count > 8 ? " and \(changes.count - 8) more" : "")
-            if model.explorerSelectedState == "DEPLOYED" && action == .save { text += "\n\nIt is currently deployed and will need redeploying." }
-            let warnings = model.explorerIssues.filter { $0.severity == .warning }
-            if !warnings.isEmpty {
-                text += "\n\nWarnings (you can still save): " + warnings.prefix(4).map(\.message).joined(separator: " ") + (warnings.count > 4 ? " And \(warnings.count - 4) more." : "")
-            }
-        }
-        return text
+        return action.detail
     }
 
     private var list: some View {
@@ -352,6 +350,9 @@ struct BlueprintExplorerView: View {
             Button { model.backUpSelectedBlueprint() } label: { Label("Back Up", systemImage: "externaldrive") }
                 .disabled(model.explorerSelectedID == nil || model.explorerWorking)
                 .help(model.backupFolderPath.map { "Save a copy of this blueprint, as Jamf holds it, to \($0)" } ?? "Choose a backup folder first")
+            Button { showRestore = true } label: { Label("Restore", systemImage: "arrow.uturn.backward.circle") }
+                .disabled(model.explorerSelectedID == nil || model.explorerWorking)
+                .help("Load an earlier backup of this blueprint into the editor. Nothing is sent to Jamf until you save.")
             Button("Reload") { if model.explorerDirty { confirmReload = true } else { reload() } }
                 .disabled(model.explorerSelectedID == nil || model.explorerWorking)
                 .help("Read this blueprint again from Jamf, for example after someone changed it there")
