@@ -30,6 +30,13 @@ struct BlueprintsExplorerApp: App {
                 Button("Refresh Blueprints") { Task { await model.load() } }
                     .keyboardShortcut("r")
                     .disabled(!model.ready || model.busy)
+                Divider()
+                Button("Back Up All Blueprints...") { Task { await model.backUpAllBlueprints() } }
+                    .disabled(!model.ready || model.busy || model.explorerWorking)
+                Button("Back Up Selected Blueprint") { model.backUpSelectedBlueprint() }
+                    .disabled(!model.ready || model.explorerOriginal == nil)
+                Button("Backup Settings...") { model.showBackupSetup = true }
+                Button("Show Backups in Finder") { model.showBackupsInFinder() }
             }
         }
     }

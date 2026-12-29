@@ -23,9 +23,21 @@ It is a standalone companion to [Blueprint Conversion Utility](https://github.co
 
 ---
 
+## 💾 Backups
+
+Before you can edit, Blueprints Explorer asks you to choose a backup folder. Editing stays locked until you do, and there is no default folder. In the same screen you can turn on **Automatic backup before my first edit**, which saves the untouched copy from Jamf the first time you change an opened blueprint.
+
+- **Back Up** in the bottom bar saves the open blueprint as Jamf holds it.
+- **Blueprints > Back Up All Blueprints...** saves every blueprint on the connection into one timestamped folder.
+- **Blueprints > Back Up Selected Blueprint**, **Backup Settings...** and **Show Backups in Finder** are in the same menu.
+
+Files are pretty-printed JSON, saved in a subfolder for each connection and named like `Blueprint name - 2026-12-29 14-05-12.json`.
+
+---
+
 ## 📋 Requirements
 
-- macOS 13 or later
+- macOS 26 or later (tested on macOS 26 and macOS 27)
 - A Jamf Platform API client (see [PlatformAPISetup.md](PlatformAPISetup.md))
 
 ---
