@@ -378,7 +378,7 @@ private struct ConfigNodeView: View {
                     ForEach(choices.contains(text) ? choices : [text] + choices, id: \.self) { Text($0).tag($0) }
                 }.labelsHidden().fixedSize()
                 // A number saved as text (for example "2") is converted to a real number as soon as it is shown.
-                .onAppear { if numeric, let number = JSONTree.number(from: text) { model.explorerSet(number, at: childPath) } }
+                .onAppear { if numeric, model.backupConfigured, let number = JSONTree.number(from: text) { model.explorerSet(number, at: childPath) } }
             } else if Self.isBundleIDName(step: step, schemaKey: schemaKey, listKey: path.last) {
                 BundleIDField(path: childPath, text: text)
             } else {

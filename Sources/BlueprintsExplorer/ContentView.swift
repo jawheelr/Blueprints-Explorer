@@ -18,6 +18,7 @@ struct ContentView: View {
         .sheet(isPresented: $model.showConnections) {
             ConnectionsView().environmentObject(model)
         }
+        .sheet(isPresented: $model.showBackupSetup) { BackupSetupView().environmentObject(model) }
         .sheet(isPresented: $model.showAbout) { AboutView() }
         .sheet(isPresented: $model.showKB) { KnowledgeBaseView().environmentObject(model) }
         .sheet(isPresented: $model.showAppleSchema) { AppleSchemaBrowserView() }

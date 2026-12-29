@@ -16,11 +16,7 @@ struct ConnectionsView: View {
                     Text("Configure and test API connectivity.").foregroundStyle(.secondary)
                 }
                 Spacer()
-                Label(
-                    model.ready ? "Ready" : "Setup required",
-                    systemImage: model.ready ? "checkmark.circle.fill" : "exclamationmark.triangle.fill"
-                )
-                .foregroundStyle(model.ready ? .green : .orange)
+                statusBadge
             }
 
             GroupBox {
@@ -132,49 +128,66 @@ struct ConnectionsView: View {
 
     private var platformForm: some View {
         Form {
-            TextField("Platform API URL", text: $model.settings.platformURL)
-            TextField("Client ID", text: $model.settings.platformClientID)
-            SecureField("Client secret", text: $model.platformSecret)
-            TextField("Platform Environment ID", text: $model.settings.environmentID)
-            Text("Enter the Platform Environment ID selected when the API Client was created. All scoped requests use X-Environment-Id.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-
-            DatePicker(
-                "API Client expiration date",
-                selection: Binding(
-                    get: {
-                        model.settings.integrationExpirationDate
-                            ?? Calendar.current.startOfDay(for: Date())
-                    },
-                    set: { value in
-                        model.settings.integrationExpirationDate = value
-                        model.refreshPlatformCredentialHealth()
-                    }
-                ),
-                displayedComponents: .date
-            )
-            Stepper(
-                "Expiration warning: \(model.settings.expiryWarningDays) days",
-                value: $model.settings.expiryWarningDays,
-                in: 1...180
-            )
-            .onChange(of: model.settings.expiryWarningDays) { _ in
-                model.refreshPlatformCredentialHealth()
-            }
-            Text("Use the expiration date shown in the Jamf Platform API Client overview. The default warning period is 30 days.")
-                .font(.caption)
-                .foregroundStyle(.secondary)
-            if !model.settings.platformURL.isEmpty && !model.settings.hostIsKnownJamf {
-                Label("This host is not a recognized Jamf domain (jamfcloud.com or jamf.com). Your client secret is sent to it during authentication; confirm the URL is correct.", systemImage: "exclamationmark.triangle.fill")
-                    .font(.caption)
-                    .foregroundStyle(.orange)
-            }
-            LabeledContent("Platform API test") {
-                Text(model.platformTested ? (model.limitedAccessProblem == nil ? "Passed" : "Limited access") : "Not tested")
-                    .foregroundStyle(model.platformTested ? (model.limitedAccessProblem == nil ? .green : .orange) : .secondary)
-            }
-            if !model.permissionReport.isEmpty { permissionsSection }
+            Section { connectionNote } header: { sectionHeader("Connection", "link", .blue) }
+            Section {
+                TextField("Platform API URL", text: $model.settings.platformURL)
+                hint("Example: https://us.apple.api.jamf.com. Use the regional URL shown when the API client was created.")
+                TextField("Client ID", text: $model.settings.platformClientID)
+                hint("Example: 3f9a2c1e-0b7d-4c55-9a1e-6d2f8b7c4a10")
+                SecureField("Client secret", text: $model.platformSecret)
+                hint("Shown only once when the API client is created. It is stored in your Keychain.")
+                TextField("Platform Environment ID", text: $model.settings.environmentID)
+                hint("The environment selected when the API client was created. All requests send it as X-Environment-Id.")
+                if !model.settings.platformURL.isEmpty && !model.settings.hostIsKnownJamf {
+                    Label("This host is not a recognized Jamf domain (jamfcloud.com or jamf.com). Your client secret is sent to it during authentication; confirm the URL is correct.", systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
+            } header: { sectionHeader("Credentials", "key.fill", .purple) }
+            Section {
+                DatePicker(
+                    "API Client expiration date",
+                    selection: Binding(
+                        get: {
+                            model.settings.integrationExpirationDate
+                                ?? Calendar.current.startOfDay(for: Date())
+                        },
+                        set: { value in
+                            model.settings.integrationExpirationDate = value
+                            model.refreshPlatformCredentialHealth()
+                        }
+                    ),
+                    displayedComponents: .date
+                )
+                Stepper(
+                    "Expiration warning: \(model.settings.expiryWarningDays) days",
+                    value: $model.settings.expiryWarningDays,
+                    in: 1...180
+                )
+                .onChange(of: model.settings.expiryWarningDays) { _ in
+                    model.refreshPlatformCredentialHealth()
+                }
+                hint("Use the expiration date shown in the Jamf Platform API Client overview. The default warning period is 30 days.")
+            } header: { sectionHeader("Expiry", "calendar.badge.clock", .orange) }
+            Section {
+                LabeledContent("Backup folder") {
+                    Text(model.backupFolderPath ?? "Not set").foregroundStyle(model.backupConfigured ? Color.primary : Color.red)
+                        .lineLimit(1).truncationMode(.middle).textSelection(.enabled)
+                }
+                LabeledContent("Automatic backup") {
+                    Text(model.backupAutomatic ? "On, before the first edit" : "Off").foregroundStyle(model.backupAutomatic ? .green : .secondary)
+                }
+                HStack { Spacer(); Button("Backup Settings...") { model.showBackupSetup = true } }
+                hint("Editing stays locked until a backup folder is chosen.")
+            } header: { sectionHeader("Backups", "externaldrive.fill", .teal) }
+            Section {
+                LabeledContent("Platform API test") {
+                    Text(model.platformTested ? (model.limitedAccessProblem == nil ? "Passed" : "Limited access") : "Not tested")
+                        .bold()
+                        .foregroundStyle(model.platformTested ? (model.limitedAccessProblem == nil ? .green : .orange) : .secondary)
+                }
+                if !model.permissionReport.isEmpty { permissionsSection }
+            } header: { sectionHeader("Test", "checkmark.seal.fill", .green) }
         }
         .formStyle(.grouped)
         .onChange(of: model.settings.platformURL) { _ in model.platformTested = false }
@@ -183,14 +196,40 @@ struct ConnectionsView: View {
         .onChange(of: model.settings.environmentID) { _ in model.platformTested = false }
     }
 
+    private var connectionNote: some View {
+        hint("Each connection is one Jamf Platform environment. Add more to switch between tenants, such as test and production.")
+    }
+
+    private func hint(_ text: String) -> some View {
+        Text(text).font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private func sectionHeader(_ title: String, _ symbol: String, _ color: Color) -> some View {
+        Label(title, systemImage: symbol).font(.headline).foregroundStyle(color)
+            .padding(.horizontal, 10).padding(.vertical, 4)
+            .background(Capsule().fill(color.opacity(0.15)))
+    }
+
+    /// Green when the test passed, orange for limited access, red when it failed, grey before a test.
+    private var statusBadge: some View {
+        let (text, symbol, color): (String, String, Color) = {
+            if model.ready { return model.limitedAccessProblem == nil ? ("Ready", "checkmark.circle.fill", .green) : ("Limited access", "exclamationmark.triangle.fill", .orange) }
+            if model.platformAuthenticationFailed { return ("Sign-in failed", "xmark.octagon.fill", .red) }
+            return ("Setup required", "exclamationmark.triangle.fill", .orange)
+        }()
+        return Label(text, systemImage: symbol).font(.headline).foregroundStyle(color)
+            .padding(.horizontal, 12).padding(.vertical, 6)
+            .background(Capsule().fill(color.opacity(0.15)))
+    }
+
     /// What the last test found, with the fix for anything missing.
     private var permissionsSection: some View {
-        Section("Permissions") {
+        Group {
             ForEach(model.permissionReport) { check in
                 VStack(alignment: .leading, spacing: 3) {
                     HStack(alignment: .firstTextBaseline, spacing: 8) {
                         Image(systemName: icon(for: check)).foregroundStyle(color(for: check))
-                        Text(check.capability.title).bold()
+                        Text(check.capability.title).bold().foregroundStyle(color(for: check))
                         Spacer()
                         Text(check.capability.usedFor).font(.caption).foregroundStyle(.secondary)
                     }

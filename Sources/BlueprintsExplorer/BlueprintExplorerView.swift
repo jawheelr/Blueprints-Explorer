@@ -286,6 +286,19 @@ struct BlueprintExplorerView: View {
     }
 
     @ViewBuilder private var editor: some View {
+        VStack(spacing: 0) {
+            if !model.backupConfigured {
+                HStack {
+                    Label("Choose a backup folder to start editing.", systemImage: "externaldrive.badge.exclamationmark").foregroundStyle(.orange)
+                    Spacer()
+                    Button("Set Up Backups...") { model.showBackupSetup = true }
+                }.padding(10).background(Color.orange.opacity(0.12))
+            }
+            editorContent.disabled(!model.backupConfigured)
+        }
+    }
+
+    @ViewBuilder private var editorContent: some View {
         if case .component(let s, let c) = selection {
             // The component editor scrolls its own settings, so its title and Settings / Raw JSON switch stay in view.
             ComponentSettingsEditor(step: s, component: c)
@@ -336,6 +349,9 @@ struct BlueprintExplorerView: View {
                 .disabled(model.explorerSelectedID == nil || model.explorerSelectedState == "NOT_DEPLOYED")
                 .help("Name the devices that succeeded, are pending or failed for this blueprint")
             Spacer()
+            Button { model.backUpSelectedBlueprint() } label: { Label("Back Up", systemImage: "externaldrive") }
+                .disabled(model.explorerSelectedID == nil || model.explorerWorking)
+                .help(model.backupFolderPath.map { "Save a copy of this blueprint, as Jamf holds it, to \($0)" } ?? "Choose a backup folder first")
             Button("Reload") { if model.explorerDirty { confirmReload = true } else { reload() } }
                 .disabled(model.explorerSelectedID == nil || model.explorerWorking)
                 .help("Read this blueprint again from Jamf, for example after someone changed it there")

@@ -46,11 +46,13 @@ extension AppModel {
     }
 
     func explorerSet(_ value: Any, at path: [JSONPathStep]) {
+        guard backupConfigured else { explorerMessage = "Choose a backup folder before editing."; showBackupSetup = true; return }
         guard let draft = explorerDraft, let updated = JSONTree.setting(value, in: draft, at: path) as? [String: Any] else { return }
         explorerDraft = updated
     }
 
     func explorerRemove(at path: [JSONPathStep]) {
+        guard backupConfigured else { explorerMessage = "Choose a backup folder before editing."; showBackupSetup = true; return }
         guard let draft = explorerDraft, let updated = JSONTree.removing(in: draft, at: path) as? [String: Any] else { return }
         explorerDraft = updated
     }
@@ -58,12 +60,14 @@ extension AppModel {
     /// Drag and drop: moves the list item at `source` so it sits at `index` in the list at `list`.
     @discardableResult
     func explorerMoveItem(from source: [JSONPathStep], toList list: [JSONPathStep], at index: Int) -> Bool {
+        guard backupConfigured else { explorerMessage = "Choose a backup folder before editing."; showBackupSetup = true; return false }
         guard let draft = explorerDraft, let updated = JSONTree.moving(in: draft, from: source, toList: list, at: index) as? [String: Any] else { return false }
         explorerDraft = updated
         return true
     }
 
     func resetExplorer() {
+        explorerBackedUpKey = nil
         explorerGeneration += 1
         explorerBlueprints = []
         explorerSelectedID = nil
@@ -359,8 +363,9 @@ extension AppModel {
             let object = try await fetchExplorerBlueprint(id)
             guard generation == explorerGeneration else { return }
             explorerSelectedID = id
-            explorerDraft = object
             explorerOriginal = object
+            explorerDraft = object
+            if !backupConfigured && !backupPromptShown { backupPromptShown = true; showBackupSetup = true }
             if explorerSelectedState != "NOT_DEPLOYED" { Task { await loadDeploymentReport(id: id) } }
         } catch {
             guard generation == explorerGeneration else { return }

@@ -25,7 +25,14 @@ final class AppModel: ObservableObject {
     @Published var permissionReport: [PermissionCheck] = []
     @Published var explorerBlueprints: [ExplorerBlueprintSummary] = []
     @Published var explorerSelectedID: String?
-    @Published var explorerDraft: [String: Any]? { didSet { explorerRevalidate() } }
+    @Published var explorerDraft: [String: Any]? { didSet { explorerRevalidate(); autoBackupBeforeFirstEdit() } }
+    /// Where blueprint backups are saved. Nil until the user chooses a folder, and editing is locked until then.
+    @Published var backupFolderPath: String? = UserDefaults.standard.string(forKey: BlueprintBackup.folderKey)
+    @Published var backupAutomatic: Bool = UserDefaults.standard.object(forKey: BlueprintBackup.automaticKey) as? Bool ?? true
+    @Published var showBackupSetup = false
+    /// "id|updated" of the blueprint version that was last backed up automatically, so one version is saved once.
+    var explorerBackedUpKey: String?
+    var backupPromptShown = false
     @Published var explorerIssues: [BlueprintIssue] = []
     @Published var jamfCatalog: JamfComponentCatalog? { didSet { explorerRevalidate() } }
     /// Component identifiers the tenant offers, once loaded. Nil means not known yet.
